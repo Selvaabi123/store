@@ -1,0 +1,5 @@
+.claude/
+.copilot/
+*.log
+.DS_Store
+Thumbs.db

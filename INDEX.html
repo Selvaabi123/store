@@ -1,0 +1,123 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#0b2340">
+  <title>SRM MEDICAL STORE | Inventory &amp; Stock Management System</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+  <script src="https://unpkg.com/lucide@0.468.0/dist/umd/lucide.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+  <?!= include('CSS'); ?>
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+
+  <div id="bootOverlay" class="boot-overlay">
+    <div class="boot-card">
+      <div class="brand-mark brand-mark-lg"><i data-lucide="cross"></i></div>
+      <div class="boot-brand">SRM MEDICAL STORE</div>
+      <div class="boot-sub">Inventory &amp; Stock Management System</div>
+      <div class="boot-status" id="bootStatus">Connecting to your Google account&hellip;</div>
+      <div class="boot-progress"><span></span></div>
+    </div>
+  </div>
+
+  <div class="app-shell" id="appShell" hidden>
+    <div class="sidebar-scrim" id="sidebarScrim"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark"><i data-lucide="cross"></i></div>
+        <div class="brand-copy">
+          <strong>SRM MEDICAL</strong>
+          <span>Inventory &amp; Stock</span>
+        </div>
+        <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Collapse navigation" title="Collapse navigation">
+          <i data-lucide="panel-left-close"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-section">
+          <div class="nav-section-label">Operations</div>
+          <a class="nav-item" href="#/dashboard" data-route="dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+          <a class="nav-item" href="#/items" data-route="items"><i data-lucide="package"></i><span>Item Master</span></a>
+          <a class="nav-item" href="#/purchase-indents" data-route="purchase-indents"><i data-lucide="clipboard-list"></i><span>Purchase Indent</span></a>
+          <a class="nav-item" href="#/material-received" data-route="material-received"><i data-lucide="truck"></i><span>Material Received</span></a>
+          <a class="nav-item" href="#/material-issue" data-route="material-issue"><i data-lucide="package-minus"></i><span>Material Issue</span></a>
+          <a class="nav-item" href="#/stock-balance" data-route="stock-balance"><i data-lucide="layers"></i><span>Stock Balance</span></a>
+          <a class="nav-item" href="#/departments" data-route="departments"><i data-lucide="building-2"></i><span>Department Master</span></a>
+          <a class="nav-item" href="#/suppliers" data-route="suppliers"><i data-lucide="handshake"></i><span>Supplier Master</span></a>
+        </div>
+        <div class="nav-section">
+          <div class="nav-section-label">Control</div>
+          <a class="nav-item" href="#/reports" data-route="reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
+          <a class="nav-item" href="#/alerts" data-route="alerts"><i data-lucide="bell-ring"></i><span>Stock Alerts</span><span class="nav-badge" id="alertNavBadge" hidden>0</span></a>
+          <a class="nav-item" href="#/settings" data-route="settings"><i data-lucide="settings"></i><span>Settings</span></a>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-user" id="sidebarUser">
+          <div class="avatar" id="userAvatar">SM</div>
+          <div class="user-copy">
+            <strong id="userName">Loading&hellip;</strong>
+            <span id="userRole">Checking access</span>
+          </div>
+        </div>
+        <button class="sidebar-signout" id="signOutHint" type="button" title="Google account controls access">
+          <i data-lucide="shield-check"></i><span>Google secured</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-body">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu" id="mobileMenuBtn" type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button>
+          <div class="page-heading">
+            <h1 id="pageTitle">Dashboard</h1>
+            <p id="pageSubtitle">Live inventory position for SRM Medical Store</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="today-chip"><i data-lucide="calendar-days"></i><span id="todayLabel">&mdash;</span></div>
+          <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh current page" title="Refresh current page"><i data-lucide="refresh-cw"></i></button>
+          <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"><i data-lucide="moon"></i></button>
+          <div class="user-chip" id="topUserChip">
+            <div class="avatar avatar-sm" id="topAvatar">SM</div>
+            <div class="user-chip-copy">
+              <strong id="topUserName">&mdash;</strong>
+              <span id="topUserRole">&mdash;</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="view" id="view" tabindex="-1">
+        <div class="view-loading">
+          <div class="spinner"></div>
+          <p>Loading SRM Medical Store&hellip;</p>
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        <span>SRM MEDICAL STORE &middot; Inventory &amp; Stock Management</span>
+        <span id="appVersion">v1.0.0</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+  <div id="confirmRoot"></div>
+  <div id="loadingOverlay" class="loading-overlay" hidden>
+    <div class="loading-box"><div class="spinner"></div><span id="loadingText">Working&hellip;</span></div>
+  </div>
+
+  <?!= include('JavaScript'); ?>
+</body>
+</html>
