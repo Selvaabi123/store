@@ -5,6 +5,7 @@
   const $ = function (selector, root) { return (root || document).querySelector(selector); };
   const $$ = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
   const VIEW = document.getElementById('view');
+  const APP_TIME_ZONE = 'Asia/Kolkata';
 
   const state = {
     user: null,
@@ -16,13 +17,13 @@
     suppliers: [],
     supplierMap: {},
     charts: [],
-    dashboardRange: null,
     reportType: 'department',
     reportState: {},
     currentReport: null,
     settings: null,
     comboClosers: [],
-    busyDepth: 0
+    busyDepth: 0,
+    localDemo: false
   };
 
   /* --------------------------------------------------------------------------
@@ -63,6 +64,23 @@
     const m = String(v).match(/^(\d{4})-(\d{2})-(\d{2})$/);
     return m ? m[3] + '-' + m[2] + '-' + m[1] : v;
   }
+  function parseDisplayDate(value) {
+    const s = String(value || '').trim();
+    let m = s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})$/);
+    let day;
+    let month;
+    let year;
+    if (m) {
+      day = Number(m[1]); month = Number(m[2]); year = Number(m[3]);
+    } else {
+      m = s.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+      if (!m) return '';
+      year = Number(m[1]); month = Number(m[2]); day = Number(m[3]);
+    }
+    const d = new Date(year, month - 1, day);
+    if (d.getFullYear() !== year || d.getMonth() !== month - 1 || d.getDate() !== day) return '';
+    return year + '-' + pad2(month) + '-' + pad2(day);
+  }
   function dateSortValue(v) {
     const s = inputToDisplay(v);
     const m = s.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
@@ -82,6 +100,40 @@
   function todayLabel() {
     const d = new Date();
     return pad2(d.getDate()) + '-' + pad2(d.getMonth() + 1) + '-' + d.getFullYear();
+  }
+  function appTodayKey() {
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', {
+        timeZone: APP_TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit'
+      }).formatToParts(new Date());
+      const values = {};
+      parts.forEach(function (part) { values[part.type] = part.value; });
+      if (values.year && values.month && values.day) return values.year + '-' + values.month + '-' + values.day;
+    } catch (e) {}
+    return todayInput();
+  }
+  function appTodayDisplay() {
+    return inputToDisplay(appTodayKey());
+  }
+  function routeWithParams(name, params) {
+    const pairs = Object.keys(params || {}).filter(function (key) {
+      return params[key] !== undefined && params[key] !== null && params[key] !== '';
+    }).map(function (key) {
+      return encodeURIComponent(key) + '=' + encodeURIComponent(params[key]);
+    });
+    return '#/' + name + (pairs.length ? '?' + pairs.join('&') : '');
+  }
+  function textOrDash(value) {
+    const text = String(value === null || value === undefined ? '' : value).trim();
+    return text || '—';
+  }
+  function uniqueCount(rows, keyFn) {
+    const seen = {};
+    (rows || []).forEach(function (row) {
+      const key = String(keyFn(row) || '').trim();
+      if (key) seen[key] = true;
+    });
+    return Object.keys(seen).length;
   }
   function uid() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -131,16 +183,22 @@
    * Backend API
    * -------------------------------------------------------------------------- */
 
+  function isLocalPreview() {
+    const noRunner = typeof google === 'undefined' || !google.script || !google.script.run;
+    const localOrigin = typeof location !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost):/.test(location.origin);
+    return noRunner && localOrigin;
+  }
+
   function getLocalPreviewResponse(fn, args) {
-    if (typeof location === 'undefined' || !/^http:\/\/(127\.0\.0\.1|localhost):/.test(location.origin)) return undefined;
+    if (!isLocalPreview()) return undefined;
 
     const items = [
-      { Item_ID: 'ITEM-001', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 120, Total_Received: 300, Total_Issued: 285, Available_Stock: 135, Alert_Qty: 50, Stock_Condition: 'Healthy', Active: true },
-      { Item_ID: 'ITEM-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Opening_Stock: 80, Total_Received: 150, Total_Issued: 210, Available_Stock: 20, Alert_Qty: 30, Stock_Condition: 'Low', Active: true },
-      { Item_ID: 'ITEM-003', EDP_No: 'EDP-1003', Item_Name: 'Cetirizine 10mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 60, Total_Received: 100, Total_Issued: 160, Available_Stock: 0, Alert_Qty: 25, Stock_Condition: 'Out', Active: true },
-      { Item_ID: 'ITEM-004', EDP_No: 'EDP-1004', Item_Name: 'Insulin Syringe 1ml', Category: 'Surgical', Unit: 'Piece', Opening_Stock: 200, Total_Received: 500, Total_Issued: 220, Available_Stock: 480, Alert_Qty: 100, Stock_Condition: 'Healthy', Active: true },
-      { Item_ID: 'ITEM-005', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Category: 'Fluids', Unit: 'Sachet', Opening_Stock: 90, Total_Received: 180, Total_Issued: 140, Available_Stock: 130, Alert_Qty: 40, Stock_Condition: 'Healthy', Active: true },
-      { Item_ID: 'ITEM-006', EDP_No: 'EDP-1006', Item_Name: 'Disposable Gloves', Category: 'PPE', Unit: 'Box', Opening_Stock: 40, Total_Received: 75, Total_Issued: 95, Available_Stock: 20, Alert_Qty: 20, Stock_Condition: 'Low', Active: true }
+      { Item_ID: 'ITEM-001', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 120, Total_Received: 300, Total_Issued: 285, Available_Stock: 135, Alert_Qty: 50, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '08-12-2026', Last_Issued_Date: '09-12-2026', Active: true },
+      { Item_ID: 'ITEM-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Opening_Stock: 80, Total_Received: 150, Total_Issued: 210, Available_Stock: 20, Alert_Qty: 30, Stock_Condition: 'Low Stock', Last_Received_Date: '08-12-2026', Last_Issued_Date: '10-12-2026', Active: true },
+      { Item_ID: 'ITEM-003', EDP_No: 'EDP-1003', Item_Name: 'Cetirizine 10mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 60, Total_Received: 100, Total_Issued: 160, Available_Stock: 0, Alert_Qty: 25, Stock_Condition: 'Out of Stock', Last_Received_Date: '02-12-2026', Last_Issued_Date: '07-12-2026', Active: true },
+      { Item_ID: 'ITEM-004', EDP_No: 'EDP-1004', Item_Name: 'Insulin Syringe 1ml', Category: 'Surgical', Unit: 'Piece', Opening_Stock: 200, Total_Received: 500, Total_Issued: 220, Available_Stock: 480, Alert_Qty: 100, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '05-12-2026', Last_Issued_Date: '09-12-2026', Active: true },
+      { Item_ID: 'ITEM-005', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Category: 'Fluids', Unit: 'Sachet', Opening_Stock: 90, Total_Received: 180, Total_Issued: 140, Available_Stock: 130, Alert_Qty: 40, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '09-12-2026', Last_Issued_Date: '08-12-2026', Active: true },
+      { Item_ID: 'ITEM-006', EDP_No: 'EDP-1006', Item_Name: 'Disposable Gloves', Category: 'PPE', Unit: 'Box', Opening_Stock: 40, Total_Received: 75, Total_Issued: 95, Available_Stock: 20, Alert_Qty: 20, Stock_Condition: 'Low Stock', Last_Received_Date: '04-12-2026', Last_Issued_Date: '10-12-2026', Active: true }
     ];
     const departments = [
       { Department_ID: 'DEP-001', Department_Name: 'Emergency', Contact_Person: 'Dr. Mehta', Phone: '9876543210', Active: true },
@@ -154,43 +212,66 @@
       { Supplier_ID: 'SUP-003', Supplier_Name: 'SurgiCare India', Contact_Person: 'M. Joshi', Phone: '9696969696', Email: 'care@surg.example', Active: true }
     ];
     const indents = [
-      { Purchase_Indent_ID: 'PI-001', Purchase_Indent_No: 'PI-2026-001', Purchase_Indent_Date: '05-12-2026', Department_ID: 'DEP-001', Department_Name: 'Emergency', Status: 'Open', Item_Count: 2, Total_Lines: 2, Linked_Receipt_Lines: 0 },
+      { Purchase_Indent_ID: 'PI-001', Purchase_Indent_No: 'PI-2026-001', Purchase_Indent_Date: '05-12-2026', Department_ID: 'DEP-001', Department_Name: 'Emergency', Status: 'Open', Item_Count: 3, Total_Lines: 3, Linked_Receipt_Lines: 0 },
       { Purchase_Indent_ID: 'PI-002', Purchase_Indent_No: 'PI-2026-002', Purchase_Indent_Date: '08-12-2026', Department_ID: 'DEP-003', Department_Name: 'ICU', Status: 'Part Received', Item_Count: 1, Total_Lines: 1, Linked_Receipt_Lines: 1 }
     ];
+    const piItems = {
+      'PI-001': [
+        { Purchase_Indent_Item_ID: 'PII-001', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Requested_Qty: 100, Received_Qty: 40 },
+        { Purchase_Indent_Item_ID: 'PII-002', EDP_No: 'EDP-1004', Item_Name: 'Insulin Syringe 1ml', Category: 'Surgical', Unit: 'Piece', Requested_Qty: 20, Received_Qty: 0 },
+        { Purchase_Indent_Item_ID: 'PII-003', EDP_No: 'EDP-1006', Item_Name: 'Disposable Gloves', Category: 'PPE', Unit: 'Box', Requested_Qty: 10, Received_Qty: 0 }
+      ],
+      'PI-002': [
+        { Purchase_Indent_Item_ID: 'PII-004', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Requested_Qty: 100, Received_Qty: 50 }
+      ]
+    };
     const received = [
-      { Header_ID: 'MR-001', Received_ID: 'MR-001', Material_Received_No: 'MR-2026-001', Invoice_No: 'INV-8841', Supplier_Name: 'Medline Pharma', Received_Date: '08-12-2026', Purchase_Indent_No: 'PI-2026-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 50, Unit: 'Strip' },
-      { Header_ID: 'MR-002', Received_ID: 'MR-002', Material_Received_No: 'MR-2026-002', Invoice_No: 'INV-8845', Supplier_Name: 'City Medicals', Received_Date: '09-12-2026', Purchase_Indent_No: '', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Quantity: 60, Unit: 'Sachet' }
+      { Header_ID: 'MR-001', Receipt_ID: 'MR-001', Receipt_Item_ID: 'MRI-001', Material_Received_No: 'MR-2026-001', Invoice_No: 'INV-8841', Supplier_ID: 'SUP-001', Supplier_Name: 'Medline Pharma', Received_Date: '08-12-2026', Purchase_Indent_No: 'PI-2026-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 50, Received_Qty: 50, Unit: 'Strip', Created_By: 'Sami' },
+      { Header_ID: 'MR-002', Receipt_ID: 'MR-002', Receipt_Item_ID: 'MRI-002', Material_Received_No: 'MR-2026-002', Invoice_No: 'INV-8845', Supplier_ID: 'SUP-002', Supplier_Name: 'City Medicals', Received_Date: '09-12-2026', Purchase_Indent_No: '', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Quantity: 60, Received_Qty: 60, Unit: 'Sachet', Created_By: 'Sami' }
     ];
     const issues = [
-      { Issue_ID: 'MI-001', Material_Issue_No: 'MI-2026-001', Issue_Date: '09-12-2026', Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Quantity: 40, Unit: 'Strip', Balance_Stock: 95 },
-      { Issue_ID: 'MI-002', Material_Issue_No: 'MI-2026-002', Issue_Date: '10-12-2026', Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 30, Unit: 'Strip', Balance_Stock: 20 }
+      { Issue_ID: 'MI-001', Issue_Item_ID: 'MII-001', Material_Issue_No: 'MI-2026-001', Issue_Date: '09-12-2026', Indent_Issue_Date: '09-12-2026', Indent_No: 'MI-2026-001', Department_ID: 'DEP-001', Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Quantity: 40, Unit: 'Strip', Available_Qty_Before: 135, Issued_Qty: 40, Balance_Qty_After: 95, Balance_Stock: 95, Received_By: 'Dr. Mehta', Created_By: 'Sami' },
+      { Issue_ID: 'MI-002', Issue_Item_ID: 'MII-002', Material_Issue_No: 'MI-2026-002', Issue_Date: '10-12-2026', Indent_Issue_Date: '10-12-2026', Indent_No: 'MI-2026-002', Department_ID: 'DEP-003', Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 30, Unit: 'Strip', Available_Qty_Before: 50, Issued_Qty: 30, Balance_Qty_After: 20, Balance_Stock: 20, Received_By: 'Nurse R. Patel', Created_By: 'Sami' }
     ];
     const mocks = {
       getCurrentUser: { userId: 'USR-001', name: 'Sami', email: 'demo@srm.local', role: 'Admin', active: true, isAdmin: true, canWrite: true, version: '1.0.0' },
-      getSettings: { settings: { Company_Name: 'SRM MEDICAL STORE', Rows_Per_Page: 25, Low_Stock_Notifications: true, ALLOW_AUTO_BOOTSTRAP: true }, app: { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management System', version: '1.0.0', timeZone: 'Asia/Kolkata' } },
+      getSettings: { settings: { COMPANY_NAME: 'SRM MEDICAL STORE', DEFAULT_PAGE_SIZE: '15', AUTO_EDP_ENABLED: 'true', LOW_STOCK_NOTIFICATIONS: 'true', ALLOW_AUTO_BOOTSTRAP: 'true' }, app: { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management', version: '1.0.0', timeZone: 'Asia/Kolkata' } },
       getItems: items,
       getDepartments: departments,
       getSuppliers: suppliers,
       getPurchaseIndents: indents,
-      getPurchaseIndentDetails: { Header: indents[0], Lines: [{ EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Unit: 'Strip', Required_Qty: 100, Received_Qty: 0, Balance_Qty: 100 }] },
       getPODetails: { Header: indents[1], Lines: [{ EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Unit: 'Strip', Ordered_Qty: 50, Received_Qty: 50, Balance_Qty: 0 }] },
       getMaterialReceivedHistory: received,
       getMaterialIssueHistory: issues,
-      getStockBalance: items.map(function (i) { return i; }),
+      getStockBalance: { rows: items, summary: { items: 6, sufficient: 3, low: 2, out: 1 } },
+      getDepartmentWiseReport: {
+        summary: [
+          { Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Total_Issued: 40, Indent_Count: 1, First_Issue_Date: '09-12-2026', Last_Issue_Date: '09-12-2026' },
+          { Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Total_Issued: 30, Indent_Count: 1, First_Issue_Date: '10-12-2026', Last_Issue_Date: '10-12-2026' }
+        ],
+        detailed: [
+          { Indent_Issue_Date: '09-12-2026', Indent_No: 'MI-2026-001', Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Issued_Qty: 40, Received_By: 'Dr. Mehta', Remarks: 'Ward stock' },
+          { Indent_Issue_Date: '10-12-2026', Indent_No: 'MI-2026-002', Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Issued_Qty: 30, Received_By: 'Nurse R. Patel', Remarks: 'ICU stock' }
+        ]
+      },
+      getPOWiseReceivedReport: [
+        { PO_No: 'PI-2026-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Total_Received: 50, Invoice_Count: 1, First_Received_Date: '08-12-2026', Last_Received_Date: '08-12-2026', Suppliers: 'Medline Pharma', Purchase_Indents: 'PI-2026-002' },
+        { PO_No: 'PO-Direct', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Category: 'Fluids', Unit: 'Sachet', Total_Received: 60, Invoice_Count: 1, First_Received_Date: '09-12-2026', Last_Received_Date: '09-12-2026', Suppliers: 'City Medicals', Purchase_Indents: '-' }
+      ],
       getNextNumbers: { itemEDP: 'EDP-1007', purchaseIndent: 'PI-2026-003', materialReceived: 'MR-2026-003', materialIssue: 'MI-2026-003' },
-      getStockAlerts: { counts: { total: 3, low: 2, out: 1, withPurchaseIndent: 1, withoutPurchaseIndent: 2 }, rows: items.filter(function (i) { return i.Stock_Condition !== 'Healthy'; }).map(function (i) { i.Has_Purchase_Indent = i.EDP_No === 'EDP-1002'; i.Purchase_Indents = i.Has_Purchase_Indent ? [{ Purchase_Indent_No: 'PI-2026-002' }] : []; return i; }) },
+      getStockAlerts: { counts: { total: 3, low: 2, out: 1, withPurchaseIndent: 1, withoutPurchaseIndent: 2 }, rows: items.filter(function (i) { return i.Stock_Condition !== 'Sufficient Stock'; }).map(function (i) { i.Has_Purchase_Indent = i.EDP_No === 'EDP-1002'; i.Purchase_Indents = i.Has_Purchase_Indent ? [{ Purchase_Indent_No: 'PI-2026-002' }] : []; return i; }) },
       getDashboardData: {
         cards: { totalItems: 6, availableStockItems: 4, lowStockItems: 2, outOfStockItems: 1, lowStockWithoutPurchaseIndent: 2, todayReceivedEntries: 2, todayIssueEntries: 2, totalPurchaseIndents: 2 },
         charts: {
           monthly: [{ Month: 'Jul', Received: 180, Issued: 210 }, { Month: 'Aug', Received: 220, Issued: 260 }, { Month: 'Sep', Received: 190, Issued: 240 }, { Month: 'Oct', Received: 280, Issued: 310 }, { Month: 'Nov', Received: 240, Issued: 290 }, { Month: 'Dec', Received: 230, Issued: 345 }],
-          stockDistribution: [{ label: 'Healthy', value: 3 }, { label: 'Low', value: 2 }, { label: 'Out', value: 1 }],
+          stockDistribution: [{ label: 'Sufficient', value: 3 }, { label: 'Low', value: 2 }, { label: 'Out', value: 1 }],
           departmentActivity: [{ label: 'Emergency', value: 142 }, { label: 'General Ward', value: 96 }, { label: 'ICU', value: 72 }],
           mostIssued: [{ label: 'Paracetamol', value: 285 }, { label: 'Amoxicillin', value: 210 }, { label: 'Cetirizine', value: 160 }]
         },
         recent: {
           alerts: [
-            { Item_Name: 'Amoxicillin 250mg', EDP_No: 'EDP-1002', Available_Stock: 20, Unit: 'Strip', Alert_Qty: 30, Stock_Condition: 'Low', Has_Purchase_Indent: true },
-            { Item_Name: 'Cetirizine 10mg', EDP_No: 'EDP-1003', Available_Stock: 0, Unit: 'Strip', Alert_Qty: 25, Stock_Condition: 'Out', Has_Purchase_Indent: false }
+            { Item_Name: 'Amoxicillin 250mg', EDP_No: 'EDP-1002', Available_Stock: 20, Unit: 'Strip', Alert_Qty: 30, Stock_Condition: 'Low Stock', Has_Purchase_Indent: true },
+            { Item_Name: 'Cetirizine 10mg', EDP_No: 'EDP-1003', Available_Stock: 0, Unit: 'Strip', Alert_Qty: 25, Stock_Condition: 'Out of Stock', Has_Purchase_Indent: false }
           ],
           purchaseIndents: [
             { Purchase_Indent_No: 'PI-2026-002', Purchase_Indent_Date: '08-12-2026', Created_By: 'Sami' },
@@ -209,12 +290,119 @@
       getUsers: [{ User_ID: 'USR-001', Name: 'Sami', Email: 'demo@srm.local', Role: 'Admin', Active: true }, { User_ID: 'USR-002', Name: 'Store Manager', Email: 'store@srm.local', Role: 'Store User', Active: true }],
       getAuditLogs: [{ Timestamp: '10-12-2026 20:10', User: 'Sami', Action: 'Issue', Details: 'MI-2026-002' }],
       getDataQualityReport: { ok: true, issues: [], summary: 'No data quality issues detected in the demo dataset.' },
-      getItemTransactionHistory: { rows: [{ Date: '09-12-2026', Type: 'Issue', Reference: 'MI-2026-001', Quantity: -40, Balance: 95 }, { Date: '08-12-2026', Type: 'Receipt', Reference: 'MR-2026-001', Quantity: 50, Balance: 135 }] },
+      getItemTransactionHistory: { EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Unit: 'Strip', Opening_Stock: 120, Opening_Balance: 120, Closing_Balance: 135, Rows: [{ Date: '08-12-2026', Type: 'Material Received', Reference: 'MR-2026-001', Secondary: 'PO-Direct', Party: 'Medline Pharma', Received_Qty: 50, Running_Balance: 170 }, { Date: '09-12-2026', Type: 'Material Issue', Reference: 'MI-2026-001', Party: 'Emergency', Issued_Qty: 35, Running_Balance: 135 }] },
       initializeDatabase: { ok: true, message: 'Demo database initialized.' },
       repairDatabase: { ok: true, message: 'Stock balances and alerts rebuilt.' },
       backupDatabase: { ok: true, message: 'Demo backup created.' },
       setupDailyBackup: { ok: true, message: 'Demo daily backup scheduled.' }
     };
+    if (fn === 'getPurchaseIndentDetails') {
+      const key = String(args[0] || '');
+      const header = indents.filter(function (p) { return p.Purchase_Indent_ID === key || p.Purchase_Indent_No === key; })[0];
+      if (!header) return { Items: [] };
+      return Object.assign({}, header, {
+        Items: (piItems[header.Purchase_Indent_ID] || []).map(function (i) {
+          return Object.assign({ Purchase_Indent_ID: header.Purchase_Indent_ID, Purchase_Indent_No: header.Purchase_Indent_No, Purchase_Indent_Date: header.Purchase_Indent_Date }, i);
+        })
+      });
+    }
+    const containsText = function (value, needle) {
+      return String(value === null || value === undefined ? '' : value).toLowerCase().indexOf(String(needle || '').trim().toLowerCase()) !== -1;
+    };
+    const inDateRange = function (value, from, to) {
+      const key = dateToInput(value);
+      const fromKey = dateToInput(from);
+      const toKey = dateToInput(to);
+      if (!key) return false;
+      if (fromKey && key < fromKey) return false;
+      if (toKey && key > toKey) return false;
+      return true;
+    };
+    if (fn === 'getStockBalance') {
+      const f = args[0] || {};
+      let rows = items.slice();
+      if (f.search) rows = rows.filter(function (r) { return containsText(r.EDP_No + ' ' + r.Item_Name + ' ' + r.Category, f.search); });
+      if (f.category) rows = rows.filter(function (r) { return String(r.Category).toLowerCase() === String(f.category).toLowerCase(); });
+      if (f.condition) rows = rows.filter(function (r) { return r.Stock_Condition === f.condition; });
+      if (f.unit) rows = rows.filter(function (r) { return String(r.Unit).toLowerCase() === String(f.unit).toLowerCase(); });
+      if (f.active === true || f.active === 'true') rows = rows.filter(function (r) { return r.Active; });
+      return {
+        rows: rows,
+        summary: {
+          items: rows.length,
+          sufficient: rows.filter(function (r) { return r.Stock_Condition === 'Sufficient Stock'; }).length,
+          low: rows.filter(function (r) { return r.Stock_Condition === 'Low Stock'; }).length,
+          out: rows.filter(function (r) { return r.Stock_Condition === 'Out of Stock'; }).length
+        }
+      };
+    }
+    if (fn === 'getStockAlerts') {
+      const f = args[0] || {};
+      let rows = items.filter(function (i) { return i.Stock_Condition === 'Low Stock' || i.Stock_Condition === 'Out of Stock'; }).map(function (i) {
+        const purchaseIndents = i.EDP_No === 'EDP-1002' ? [{
+          Purchase_Indent_ID: 'PI-002',
+          Purchase_Indent_No: 'PI-2026-002',
+          Purchase_Indent_Date: '08-12-2026',
+          Requested_Qty: 100,
+          Linked_Received_Qty: 50
+        }] : [];
+        return Object.assign({}, i, {
+          Alert_Enabled: true,
+          Has_Purchase_Indent: purchaseIndents.length > 0,
+          Purchase_Indent_Status: purchaseIndents.length ? 'Raised' : 'Purchase Indent Not Raised',
+          Purchase_Indents: purchaseIndents
+        });
+      });
+      if (f.search) rows = rows.filter(function (r) { return containsText(r.EDP_No + ' ' + r.Item_Name + ' ' + r.Category, f.search); });
+      if (f.condition) rows = rows.filter(function (r) { return r.Stock_Condition === f.condition; });
+      if (f.hasPurchaseIndent === true || f.hasPurchaseIndent === 'true') rows = rows.filter(function (r) { return r.Has_Purchase_Indent; });
+      if (f.hasPurchaseIndent === false || f.hasPurchaseIndent === 'false') rows = rows.filter(function (r) { return !r.Has_Purchase_Indent; });
+      rows.sort(function (a, b) {
+        const order = { 'Out of Stock': 0, 'Low Stock': 1 };
+        const oa = order[a.Stock_Condition] === undefined ? 2 : order[a.Stock_Condition];
+        const ob = order[b.Stock_Condition] === undefined ? 2 : order[b.Stock_Condition];
+        return oa !== ob ? oa - ob : a.Available_Stock - b.Available_Stock;
+      });
+      return {
+        rows: rows,
+        counts: {
+          total: rows.length,
+          low: rows.filter(function (r) { return r.Stock_Condition === 'Low Stock'; }).length,
+          out: rows.filter(function (r) { return r.Stock_Condition === 'Out of Stock'; }).length,
+          withPurchaseIndent: rows.filter(function (r) { return r.Has_Purchase_Indent; }).length,
+          withoutPurchaseIndent: rows.filter(function (r) { return !r.Has_Purchase_Indent; }).length
+        }
+      };
+    }
+    if (fn === 'getPurchaseIndents') {
+      const f = args[0] || {};
+      let rows = indents.slice();
+      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Purchase_Indent_Date, f.from, f.to); });
+      if (f.purchaseIndentNo) rows = rows.filter(function (r) { return containsText(r.Purchase_Indent_No, f.purchaseIndentNo); });
+      if (f.search) {
+        rows = rows.filter(function (r) {
+          if (containsText(r.Purchase_Indent_No + ' ' + r.Remarks + ' ' + r.Created_By, f.search)) return true;
+          return (piItems[r.Purchase_Indent_ID] || []).some(function (i) { return containsText(i.EDP_No + ' ' + i.Item_Name, f.search); });
+        });
+      }
+      return rows.sort(function (a, b) { return dateToInput(b.Purchase_Indent_Date).localeCompare(dateToInput(a.Purchase_Indent_Date)); });
+    }
+    if (fn === 'getMaterialReceivedHistory') {
+      const f = args[0] || {};
+      let rows = received.slice();
+      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Received_Date, f.from, f.to); });
+      if (f.supplierId) rows = rows.filter(function (r) { return r.Supplier_Name === (suppliers.filter(function (s) { return s.Supplier_ID === f.supplierId; })[0] || {}).Supplier_Name; });
+      if (f.search) rows = rows.filter(function (r) { return containsText(r.PO_No + ' ' + r.Invoice_No + ' ' + r.Supplier_Name + ' ' + r.EDP_No + ' ' + r.Item_Name, f.search); });
+      return rows.sort(function (a, b) { return dateToInput(b.Received_Date).localeCompare(dateToInput(a.Received_Date)); });
+    }
+    if (fn === 'getMaterialIssueHistory') {
+      const f = args[0] || {};
+      let rows = issues.slice();
+      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Indent_Issue_Date || r.Issue_Date, f.from, f.to); });
+      if (f.departmentId) rows = rows.filter(function (r) { return (departments.filter(function (d) { return d.Department_ID === f.departmentId; })[0] || {}).Department_Name === r.Department_Name; });
+      if (f.search) rows = rows.filter(function (r) { return containsText(r.Indent_No + ' ' + r.Department_Name + ' ' + r.EDP_No + ' ' + r.Item_Name + ' ' + r.Received_By, f.search); });
+      return rows.sort(function (a, b) { return dateToInput(b.Indent_Issue_Date || b.Issue_Date).localeCompare(dateToInput(a.Indent_Issue_Date || a.Issue_Date)); });
+    }
     if (Object.prototype.hasOwnProperty.call(mocks, fn)) return mocks[fn];
     if (/^(add|update|save|create|import|delete|remove|seed)/.test(fn)) return { ok: true, message: 'Saved successfully in local preview.' };
     return [];
@@ -339,6 +527,7 @@
     if (typeof opts.onMount === 'function') {
       opts.onMount({ root: root, modal: modal, body: modal.querySelector('.modal-body'), footer: modal.querySelector('.modal-foot'), close: close });
     }
+    enhanceDynamic(modal);
     refreshIcons(modal);
     return { root: root, modal: modal, close: close };
   }
@@ -574,7 +763,18 @@
       this.sortKey = this.cfg.initialSortKey || null;
       this.sortDir = this.cfg.initialSortDir || 1;
       this.el.addEventListener('click', this.handleClick.bind(this));
+      this.el.addEventListener('change', this.handleChange.bind(this));
       this.render();
+    }
+    colNowrap(col) {
+      if (col.nowrap !== undefined) return !!col.nowrap;
+      return /(_No|_ID|_Date|_Qty|_Quantity|_Phone|_Invoice|_Stock|_Balance|_Amount|_Count|_Time)$/i.test(String(col.key || ''));
+    }
+    pageSizeOptions() {
+      const sizes = [10, 15, 25, 50, 100];
+      const current = Number(this.pageSize);
+      if (isFinite(current) && current > 0 && sizes.indexOf(current) === -1) sizes.push(current);
+      return sizes.sort(function (a, b) { return a - b; });
     }
     idOf(row) {
       if (this.cfg.idOf) return String(this.cfg.idOf(row));
@@ -616,9 +816,11 @@
         const classes = [];
         if (col.align === 'right') classes.push('num');
         if (col.sortable) classes.push('sortable');
+        if (this.colNowrap(col)) classes.push('nowrap');
         if (col.thClass) classes.push(col.thClass);
-        const arrow = col.sortable && this.sortKey === col.key ? '<span class="sort-ind">' + (this.sortDir === 1 ? '▲' : '▼') + '</span>' : '';
-        return '<th class="' + classes.join(' ') + '"' + (col.sortable ? ' data-sort="' + escAttr(col.key) + '"' : '') + '>' + esc(col.label) + arrow + '</th>';
+        const arrow = col.sortable && this.sortKey === col.key ? '<span class="sort-ind" aria-hidden="true">' + icon(this.sortDir === 1 ? 'arrow-up' : 'arrow-down') + '</span>' : '';
+        const ariaSort = col.sortable ? ' aria-sort="' + (this.sortKey === col.key ? (this.sortDir === 1 ? 'ascending' : 'descending') : 'none') + '"' : '';
+        return '<th scope="col" class="' + classes.join(' ') + '"' + (col.sortable ? ' data-sort="' + escAttr(col.key) + '"' : '') + ariaSort + '>' + esc(col.label) + arrow + '</th>';
       }, this).join('');
       const body = pageRows.length ? pageRows.map(function (row) {
         const id = this.idOf(row);
@@ -626,10 +828,11 @@
         const cells = columns.map(function (col) {
           const classes = [];
           if (col.align === 'right') classes.push('num');
+          if (this.colNowrap(col)) classes.push('nowrap');
           if (col.className) classes.push(typeof col.className === 'function' ? col.className(row) : col.className);
           const content = col.render ? col.render(row) : esc(row[col.key]);
           return '<td class="' + classes.join(' ') + '">' + (content === undefined || content === null ? '' : content) + '</td>';
-        }).join('');
+        }, this).join('');
         return '<tr data-rid="' + escAttr(id) + '" class="' + rowClass + '">' + cells + '</tr>';
       }.bind(this)).join('') : '';
       const meta = '<div class="table-meta"><span class="count">' + (total ? (total + ' record' + (total === 1 ? '' : 's')) : 'No records') + '</span>' +
@@ -645,26 +848,41 @@
         return;
       }
       const pageButtons = this.pageButtons(pages);
+      const sizeHtml = '<label class="page-size"><span>Rows</span><select data-page-size aria-label="Rows per page">' +
+        this.pageSizeOptions().map(function (size) {
+          return '<option value="' + size + '"' + (size === this.pageSize ? ' selected' : '') + '>' + size + '</option>';
+        }, this).join('') + '</select></label>';
       this.el.innerHTML = '<div class="table-panel">' + meta +
         '<div class="table-wrap"><table class="data"><thead><tr>' + head + '</tr></thead><tbody>' + body + '</tbody></table></div>' +
-        '<div class="table-foot"><span class="count">Showing ' + (start + 1) + '–' + Math.min(start + this.pageSize, total) + ' of ' + total + '</span>' +
-        '<div class="pagination">' + pageButtons + '</div></div></div>';
+        '<div class="table-foot"><span class="count">Showing ' + (start + 1) + '&ndash;' + Math.min(start + this.pageSize, total) + ' of ' + total + '</span>' +
+        '<div class="table-foot-right"><div class="pagination">' + pageButtons + '</div>' + sizeHtml + '</div></div></div>';
       this._pageRows = pageRows;
       refreshIcons(this.el);
     }
     pageButtons(pages) {
       const self = this;
-      const btn = function (label, page, disabled, active) {
-        return '<button class="page-btn' + (active ? ' active' : '') + '" type="button" data-page="' + page + '"' + (disabled ? ' disabled' : '') + '>' + label + '</button>';
+      const btn = function (label, page, disabled, active, ariaLabel) {
+        return '<button class="page-btn' + (active ? ' active' : '') + '" type="button" data-page="' + page + '" aria-label="' + escAttr(ariaLabel || ('Page ' + page)) + '"' + (active ? ' aria-current="page"' : '') + (disabled ? ' disabled' : '') + '>' + label + '</button>';
       };
-      let html = btn('‹', this.page - 1, this.page <= 1);
+      let html = btn(icon('chevron-left'), this.page - 1, this.page <= 1, false, 'Previous page');
       const nums = new Set([1, pages, this.page - 1, this.page, this.page + 1]);
       Array.from(nums).filter(function (p) { return p >= 1 && p <= pages; }).sort(function (a, b) { return a - b; }).forEach(function (p, idx, arr) {
-        if (idx > 0 && p - arr[idx - 1] > 1) html += '<span class="muted tiny" style="padding:0 3px">…</span>';
-        html += btn(String(p), p, false, p === self.page);
+        if (idx > 0 && p - arr[idx - 1] > 1) html += '<span class="page-gap" aria-hidden="true">&hellip;</span>';
+        html += btn(String(p), p, false, p === self.page, 'Page ' + p);
       });
-      html += btn('›', this.page + 1, this.page >= pages);
+      html += btn(icon('chevron-right'), this.page + 1, this.page >= pages, false, 'Next page');
       return html;
+    }
+    handleChange(e) {
+      const sizeSelect = e.target.closest('[data-page-size]');
+      if (sizeSelect && this.el.contains(sizeSelect)) {
+        const next = Number(sizeSelect.value);
+        if (next && next !== this.pageSize) {
+          this.pageSize = next;
+          this.page = 1;
+          this.render();
+        }
+      }
     }
     handleClick(e) {
       const pageBtn = e.target.closest('[data-page]');
@@ -698,6 +916,144 @@
         if (row) this.cfg.onRowClick(row, e);
       }
     }
+  }
+
+  function enhanceSearchBoxes(root) {
+    $$('.search-box', root || document).forEach(function (box) {
+      if (box.dataset.clearReady) return;
+      const input = box.querySelector('input[type="search"], input.input');
+      if (!input) return;
+      box.dataset.clearReady = '1';
+      if (!input.getAttribute('aria-label') && input.placeholder) input.setAttribute('aria-label', input.placeholder);
+      const clear = document.createElement('button');
+      clear.type = 'button';
+      clear.className = 'search-clear';
+      clear.setAttribute('aria-label', 'Clear search');
+      clear.innerHTML = icon('x');
+      box.appendChild(clear);
+      refreshIcons(box);
+      function sync() { box.classList.toggle('has-value', !!input.value); }
+      input.addEventListener('input', sync);
+      clear.addEventListener('click', function () {
+        input.value = '';
+        sync();
+        input.focus();
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      sync();
+    });
+  }
+
+  function enhanceDateInputs(root) {
+    $$('input[type="date"]', root || document).forEach(function (input) {
+      if (input.dataset.dateEnhanced) return;
+      input.dataset.dateEnhanced = '1';
+      const initial = input.value;
+      const wrap = document.createElement('div');
+      wrap.className = 'date-field';
+      input.parentNode.insertBefore(wrap, input);
+      input.type = 'hidden';
+      wrap.appendChild(input);
+
+      const text = document.createElement('input');
+      text.type = 'text';
+      text.className = 'input date-text';
+      text.placeholder = 'DD-MM-YYYY';
+      text.inputMode = 'numeric';
+      text.autocomplete = 'off';
+      text.value = initial ? inputToDisplay(initial) : '';
+      const field = input.closest('.field');
+      const label = field ? field.querySelector('label') : null;
+      text.setAttribute('aria-label', (label && label.textContent.trim()) || 'Date');
+      if (input.disabled) text.disabled = true;
+      if (input.required) text.required = true;
+
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'date-btn';
+      btn.setAttribute('aria-label', 'Open calendar');
+      btn.innerHTML = icon('calendar-days');
+
+      const native = document.createElement('input');
+      native.type = 'date';
+      native.className = 'date-native';
+      native.tabIndex = -1;
+      native.setAttribute('aria-hidden', 'true');
+      native.value = initial;
+      if (input.min) native.min = input.min;
+      if (input.max) native.max = input.max;
+      if (input.disabled) native.disabled = true;
+
+      wrap.appendChild(text);
+      wrap.appendChild(btn);
+      wrap.appendChild(native);
+
+      function dispatchChange() {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+      function setDate(value) {
+        input.value = value || '';
+        native.value = value || '';
+        text.value = value ? inputToDisplay(value) : '';
+        text.classList.remove('is-invalid');
+      }
+      function commitText() {
+        if (!text.value.trim()) {
+          if (input.value) { setDate(''); dispatchChange(); }
+          return;
+        }
+        const next = parseDisplayDate(text.value);
+        if (!next) {
+          text.classList.add('is-invalid');
+          return;
+        }
+        const changed = next !== input.value;
+        setDate(next);
+        if (changed) dispatchChange();
+      }
+
+      text.addEventListener('input', function () {
+        const digits = text.value.replace(/\D/g, '').slice(0, 8);
+        let formatted = digits;
+        if (digits.length > 4) formatted = digits.slice(0, 2) + '-' + digits.slice(2, 4) + '-' + digits.slice(4);
+        else if (digits.length > 2) formatted = digits.slice(0, 2) + '-' + digits.slice(2);
+        if (text.value !== formatted) text.value = formatted;
+        const next = digits.length === 8 ? parseDisplayDate(formatted) : '';
+        if (next) {
+          const changed = next !== input.value;
+          input.value = next;
+          native.value = next;
+          text.classList.remove('is-invalid');
+          if (changed) dispatchChange();
+        }
+      });
+      text.addEventListener('blur', function () {
+        commitText();
+        if (text.classList.contains('is-invalid')) {
+          text.value = input.value ? inputToDisplay(input.value) : '';
+          text.classList.remove('is-invalid');
+        }
+      });
+      text.addEventListener('keydown', function (e) {
+        if (e.key === 'Enter') { e.preventDefault(); commitText(); }
+      });
+      btn.addEventListener('click', function () {
+        if (typeof native.showPicker === 'function') {
+          try { native.showPicker(); return; } catch (e) {}
+        }
+        native.click();
+      });
+      native.addEventListener('change', function () {
+        if (!native.value) return;
+        setDate(native.value);
+        dispatchChange();
+      });
+    });
+  }
+
+  function enhanceDynamic(root) {
+    enhanceSearchBoxes(root);
+    enhanceDateInputs(root);
   }
 
   function miniTable(columns, rows, emptyText) {
@@ -769,7 +1125,7 @@
       '.right{text-align:right}.total-row td{font-weight:bold;background:#f5f7f8}.badge{border:1px solid #999;border-radius:8px;padding:1px 5px;font-size:8px;white-space:nowrap}' +
       'h2{font-size:13px;margin:14px 0 6px}@media print{body{-webkit-print-color-adjust:exact;print-color-adjust:exact}}' +
       '</style>';
-    const header = '<div class="print-header"><div><h1>SRM MEDICAL STORE</h1><p>Inventory &amp; Stock Management System</p></div>' +
+    const header = '<div class="print-header"><div><h1>SRM MEDICAL STORE</h1><p>Inventory &amp; Stock Management</p></div>' +
       '<div class="right"><strong>' + esc(title) + '</strong><p>' + esc(subtitle || '') + '</p><p>Generated: ' + esc(todayLabel()) + '</p></div></div>';
     w.document.open();
     w.document.write('<!DOCTYPE html><html><head><meta charset="UTF-8"><title>' + esc(title) + '</title>' + styles + '</head><body>' + header + bodyHtml + '</body></html>');
@@ -831,6 +1187,33 @@
     if (state.route === 'dashboard' || state.route === 'reports') handleRoute();
   }
 
+  function syncNavToggle() {
+    const btn = $('#sidebarToggle');
+    if (!btn) return;
+    const collapsed = document.body.classList.contains('nav-collapsed');
+    btn.innerHTML = '<i data-lucide="' + (collapsed ? 'panel-left-open' : 'panel-left-close') + '"></i>';
+    btn.setAttribute('aria-label', collapsed ? 'Expand navigation' : 'Collapse navigation');
+    btn.setAttribute('title', collapsed ? 'Expand navigation' : 'Collapse navigation');
+    refreshIcons(btn);
+  }
+
+  function applyRuntimeMode() {
+    state.localDemo = isLocalPreview();
+    const chip = $('#demoChip');
+    const sign = $('#signOutHint');
+    if (chip) {
+      chip.hidden = !state.localDemo;
+      chip.title = state.localDemo ? 'Local preview data is not saved to Google Sheets' : 'Local preview';
+    }
+    if (sign) {
+      sign.title = state.localDemo ? 'Local preview data is not saved to Google Sheets' : 'Google account controls access';
+      sign.innerHTML = '<i data-lucide="' + (state.localDemo ? 'flask-conical' : 'shield-check') + '"></i>' +
+        '<span id="signOutText">' + (state.localDemo ? 'Local demo mode' : 'Google secured') + '</span>';
+      refreshIcons(sign);
+    }
+    if (chip) refreshIcons(chip);
+  }
+
   function renderUser() {
     const user = state.user;
     if (!user) return;
@@ -845,9 +1228,15 @@
   }
 
   function wireShell() {
+    $$('.nav-item').forEach(function (item) {
+      const label = item.querySelector('span:not(.nav-badge)');
+      if (label) item.setAttribute('data-tooltip', label.textContent.trim());
+    });
+    syncNavToggle();
     $('#sidebarToggle').addEventListener('click', function () {
       document.body.classList.toggle('nav-collapsed');
       try { localStorage.setItem('srm-nav-collapsed', document.body.classList.contains('nav-collapsed') ? 'true' : 'false'); } catch (e) {}
+      syncNavToggle();
     });
     $('#mobileMenuBtn').addEventListener('click', function () { document.body.classList.add('nav-open'); });
     $('#sidebarScrim').addEventListener('click', function () { document.body.classList.remove('nav-open'); });
@@ -857,7 +1246,15 @@
     $('#themeBtn').addEventListener('click', toggleTheme);
     $('#refreshBtn').addEventListener('click', function () { handleRoute(); });
     $('#signOutHint').addEventListener('click', function () {
+      if (state.localDemo) {
+        toast('Local demo mode', 'Preview data stays in your browser. Deploy the Apps Script web app to use Google Sheets storage.', 'warn');
+        return;
+      }
       toast('Google-sign-in secured', 'Access is controlled by the Google account used to open this web app. Manage users in Settings.', 'info');
+    });
+    const demoChip = $('#demoChip');
+    if (demoChip) demoChip.addEventListener('click', function () {
+      toast('Local demo mode', 'This is sample preview data. No changes are written to Google Sheets.', 'warn');
     });
     $('#todayLabel').textContent = todayLabel();
     $('#view').addEventListener('click', function (e) {
@@ -874,6 +1271,8 @@
       const route = a.getAttribute('data-route');
       const active = route === name || (name === 'reports' && route === 'reports');
       a.classList.toggle('active', active);
+      if (active) a.setAttribute('aria-current', 'page');
+      else a.removeAttribute('aria-current');
     });
   }
   function setPageMeta(name, params) {
@@ -915,6 +1314,7 @@
     try {
       const renderer = ROUTES[parsed.name] || ROUTES.dashboard;
       await renderer(parsed.params || {});
+      enhanceDynamic(VIEW);
       refreshIcons(VIEW);
     } catch (error) {
       renderErrorPage(error);
@@ -1013,7 +1413,13 @@
 
   async function init() {
     applyStoredTheme();
+    state.localDemo = isLocalPreview();
+    applyRuntimeMode();
     wireShell();
+    if (state.localDemo) {
+      const bootStatus = $('#bootStatus');
+      if (bootStatus) bootStatus.textContent = 'Loading local demo data…';
+    }
     try {
       const user = await api('getCurrentUser');
       state.user = user;
@@ -1235,167 +1641,263 @@
       '<div class="stat-icon">' + icon(iconName || 'box') + '</div></div>' +
       (foot ? '<div class="stat-foot">' + icon('info') + '<span>' + esc(foot) + '</span></div>' : '') + '</button>';
   }
-  function recentItem(dotClass, title, sub, meta) {
-    return '<div class="recent-item"><span class="recent-dot ' + escAttr(dotClass || '') + '"></span>' +
-      '<div class="recent-main"><strong>' + esc(title) + '</strong><span>' + esc(sub) + '</span></div>' +
-      '<div class="recent-meta">' + esc(meta) + '</div></div>';
+  function quickActionCard(id, label, caption, iconName, tone, disabled) {
+    return '<button class="quick-action tone-' + escAttr(tone || 'navy') + '" type="button" id="' + escAttr(id) + '"' +
+      (disabled ? ' disabled aria-disabled="true" title="Write access required"' : '') + '>' +
+      '<span class="quick-icon">' + icon(iconName || 'box') + '</span>' +
+      '<span class="quick-copy"><strong>' + esc(label) + '</strong><span>' + esc(caption) + '</span></span>' +
+      icon('arrow-right', 'quick-arrow') + '</button>';
   }
-  function chartBlock(id, hasData, message) {
-    return hasData ? '<div class="chart-wrap"><canvas id="' + escAttr(id) + '"></canvas></div>'
-      : '<div class="chart-empty">' + esc(message || 'No data for this range yet') + '</div>';
+  function activityCard(href, label, value, iconName, tone, foot) {
+    return '<a class="activity-card tone-' + escAttr(tone || 'navy') + '" href="' + escAttr(href) + '">' +
+      '<span class="activity-icon">' + icon(iconName || 'box') + '</span>' +
+      '<span class="activity-copy"><span class="activity-label">' + esc(label) + '</span>' +
+      '<strong class="activity-value">' + esc(fmt(value)) + '</strong>' +
+      '<span class="activity-foot">' + esc(foot || '') + '</span></span>' +
+      icon('arrow-right', 'activity-arrow') + '</a>';
+  }
+  function dashboardPurchaseIndents(row) {
+    const seen = {};
+    const list = [];
+    ((row && row.Purchase_Indents) || []).forEach(function (pi) {
+      const key = String(pi.Purchase_Indent_ID || pi.Purchase_Indent_No || '').trim();
+      if (!key || seen[key]) return;
+      seen[key] = true;
+      list.push(pi);
+    });
+    return list;
+  }
+  function dashboardPiNumbers(row) {
+    const list = dashboardPurchaseIndents(row);
+    if (!list.length) return '<span class="muted">—</span>';
+    return list.map(function (pi) {
+      return '<span class="dash-pi-number num">' + esc(textOrDash(pi.Purchase_Indent_No)) + '</span>';
+    }).join('');
+  }
+  function dashboardPiDates(row) {
+    const list = dashboardPurchaseIndents(row);
+    if (!list.length) return '<span class="muted">—</span>';
+    return list.map(function (pi) {
+      return '<span class="dash-pi-date tiny muted">' + esc(textOrDash(pi.Purchase_Indent_Date)) + '</span>';
+    }).join('');
+  }
+  function dashboardAttentionColumns(canAct) {
+    return [
+      { key: '_srNo', label: 'S.No', align: 'right', nowrap: true, export: false, render: function (r) { return '<span class="num muted">' + r._srNo + '</span>'; } },
+      { key: 'EDP_No', label: 'EDP Number', nowrap: true, render: function (r) { return '<strong class="num">' + esc(r.EDP_No) + '</strong>'; } },
+      { key: 'Item_Name', label: 'Item Name', render: function (r) { return '<strong>' + esc(textOrDash(r.Item_Name)) + '</strong>'; } },
+      { key: 'Unit', label: 'Unit', nowrap: true, render: function (r) { return '<span class="muted">' + esc(textOrDash(r.Unit)) + '</span>'; } },
+      { key: 'Available_Stock', label: 'Available Qty', align: 'right', nowrap: true, render: function (r) { return '<strong class="num">' + fmt(r.Available_Stock) + '</strong>'; } },
+      { key: 'Alert_Qty', label: 'Alert Qty', align: 'right', nowrap: true, render: function (r) { return '<span class="num muted">' + fmt(r.Alert_Qty) + '</span>'; } },
+      { key: 'Stock_Condition', label: 'Stock Condition', nowrap: true, render: function (r) { return conditionBadge(r.Stock_Condition); } },
+      { key: 'Purchase_Indent_No', label: 'Purchase Indent No.', nowrap: true, render: function (r) { return dashboardPiNumbers(r); } },
+      { key: 'Purchase_Indent_Date', label: 'Purchase Indent Date', nowrap: true, render: function (r) { return dashboardPiDates(r); } },
+      {
+        key: 'actions', label: 'Action', export: false, nowrap: true, render: function (r) {
+          if (dashboardPurchaseIndents(r).length) return '<span class="badge green no-dot">PI raised</span>';
+          if (!canAct) return '<span class="tiny muted">No PI raised</span>';
+          return '<button class="btn btn-sm btn-primary" type="button" data-act="indent">' + icon('plus') + 'Create Indent</button>';
+        }
+      }
+    ];
+  }
+  function dashboardRecentTable(kind, rows) {
+    const list = (rows || []).slice(0, 5);
+    if (!list.length) {
+      return '<div class="dash-empty">' + icon('inbox') + '<strong>No ' + (kind === 'received' ? 'receipts' : 'issues') + ' recorded yet</strong>' +
+        '<span>New transactions will appear here.</span></div>';
+    }
+    const received = kind === 'received';
+    const headers = received
+      ? ['Date', 'PO Number', 'Invoice', 'Supplier', 'EDP', 'Item', 'Received Qty']
+      : ['Date', 'Indent No.', 'Department', 'EDP', 'Item', 'Issued Qty', 'Received By'];
+    return '<div class="dash-table-wrap"><table class="dash-recent-table">' +
+      '<thead><tr>' + headers.map(function (label) { return '<th scope="col">' + esc(label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
+      list.map(function (r) {
+        if (received) {
+          return '<tr>' +
+            '<td class="nowrap">' + esc(textOrDash(r.Received_Date)) + '</td>' +
+            '<td class="nowrap">' + esc(textOrDash(r.PO_No)) + '</td>' +
+            '<td class="nowrap">' + esc(textOrDash(r.Invoice_No)) + '</td>' +
+            '<td>' + esc(textOrDash(r.Supplier_Name)) + '</td>' +
+            '<td class="nowrap num">' + esc(textOrDash(r.EDP_No)) + '</td>' +
+            '<td>' + esc(textOrDash(r.Item_Name)) + '</td>' +
+            '<td class="right nowrap"><strong class="num">' + fmt(r.Received_Qty) + '</strong>' +
+              (r.Unit ? ' <span class="tiny muted">' + esc(r.Unit) + '</span>' : '') + '</td>' +
+          '</tr>';
+        }
+        return '<tr>' +
+          '<td class="nowrap">' + esc(textOrDash(r.Indent_Issue_Date)) + '</td>' +
+          '<td class="nowrap num">' + esc(textOrDash(r.Indent_No)) + '</td>' +
+          '<td>' + esc(textOrDash(r.Department_Name)) + '</td>' +
+          '<td class="nowrap num">' + esc(textOrDash(r.EDP_No)) + '</td>' +
+          '<td>' + esc(textOrDash(r.Item_Name)) + '</td>' +
+          '<td class="right nowrap"><strong class="num">' + fmt(r.Issued_Qty) + '</strong>' +
+            (r.Unit ? ' <span class="tiny muted">' + esc(r.Unit) + '</span>' : '') + '</td>' +
+          '<td>' + esc(textOrDash(r.Received_By)) + '</td>' +
+        '</tr>';
+      }).join('') + '</tbody></table></div>';
+  }
+  function sortDashboardRows(rows, dateKey) {
+    return (rows || []).slice().sort(function (a, b) {
+      return dateSortValue(b[dateKey]) - dateSortValue(a[dateKey]);
+    });
   }
 
   async function renderDashboard() {
-    if (!state.dashboardRange) state.dashboardRange = { from: monthsAgoInput(5, true), to: todayInput() };
-    const range = state.dashboardRange;
-    const data = await task(api('getDashboardData', range), 'Loading dashboard…');
-    const cards = data.cards || {};
-    const charts = data.charts || {};
-    const recent = data.recent || {};
-    const monthly = charts.monthly || [];
-    const dist = charts.stockDistribution || [];
-    const deptActivity = charts.departmentActivity || [];
-    const mostIssued = charts.mostIssued || [];
+    const todayKey = appTodayKey();
+    const todayDisplay = appTodayDisplay();
+    const results = await task(Promise.all([
+      api('getStockBalance', {}),
+      api('getStockAlerts', {}),
+      api('getPurchaseIndents', {}),
+      api('getMaterialReceivedHistory', {}),
+      api('getMaterialIssueHistory', {})
+    ]), 'Loading dashboard…');
+    const stock = results[0] || {};
+    const alertData = results[1] || {};
+    const piRows = Array.isArray(results[2]) ? results[2] : [];
+    const receivedRows = Array.isArray(results[3]) ? results[3] : [];
+    const issueRows = Array.isArray(results[4]) ? results[4] : [];
+    const summary = stock.summary || {};
+    const stockRows = Array.isArray(stock.rows) ? stock.rows : [];
+    const totalItems = num(summary.items !== undefined ? summary.items : stockRows.length);
+    const lowItems = num(summary.low);
+    const outItems = num(summary.out);
+    const sufficientItems = num(summary.sufficient !== undefined ? summary.sufficient : Math.max(0, totalItems - lowItems - outItems));
+    const alertRows = Array.isArray(alertData.rows) ? alertData.rows : [];
+    const attentionRows = alertRows.map(function (row, index) {
+      return Object.assign({}, row, { _srNo: index + 1 });
+    });
+    const receivedToday = receivedRows.filter(function (r) { return dateToInput(r.Received_Date) === todayKey; });
+    const issueToday = issueRows.filter(function (r) { return dateToInput(r.Indent_Issue_Date) === todayKey; });
+    const piToday = piRows.filter(function (r) { return dateToInput(r.Purchase_Indent_Date) === todayKey; });
+    const receivedTodayCount = uniqueCount(receivedToday, function (r) {
+      return r.Receipt_ID || [r.PO_No, r.Invoice_No, r.Received_Date].join('|');
+    });
+    const issueTodayCount = uniqueCount(issueToday, function (r) {
+      return r.Issue_ID || [r.Indent_No, r.Indent_Issue_Date].join('|');
+    });
+    const recentReceived = sortDashboardRows(receivedRows, 'Received_Date').slice(0, 5);
+    const recentIssues = sortDashboardRows(issueRows, 'Indent_Issue_Date').slice(0, 5);
+    const userName = (state.user && (state.user.name || state.user.email)) || 'Store team';
+    const canAct = canWrite();
+    const receivedTodayRoute = routeWithParams('material-received', { from: todayKey, to: todayKey });
+    const issueTodayRoute = routeWithParams('material-issue', { from: todayKey, to: todayKey });
+    const piTodayRoute = routeWithParams('purchase-indents', { from: todayKey, to: todayKey });
 
-    VIEW.innerHTML = '<div class="page">' +
-      '<div class="filter-bar">' +
-        '<div class="field"><label>From date</label><input class="input" type="date" id="dashFrom" value="' + escAttr(dateToInput(range.from)) + '"></div>' +
-        '<div class="field"><label>To date</label><input class="input" type="date" id="dashTo" value="' + escAttr(dateToInput(range.to)) + '"></div>' +
-        '<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="dashApply">' + icon('filter') + 'Apply range</button></div>' +
-        '<div class="date-presets">' +
-          '<button class="preset-btn" type="button" data-dash-preset="30d">30 days</button>' +
-          '<button class="preset-btn" type="button" data-dash-preset="90d">90 days</button>' +
-          '<button class="preset-btn" type="button" data-dash-preset="6m">6 months</button>' +
-          '<button class="preset-btn" type="button" data-dash-preset="12m">12 months</button>' +
+    VIEW.innerHTML = '<div class="page dashboard-page">' +
+      '<section class="dash-welcome" aria-labelledby="dashWelcomeTitle">' +
+        '<div class="dash-welcome-copy">' +
+          '<span class="dash-eyebrow">' + icon('layout-dashboard') + 'SRM MEDICAL STORE</span>' +
+          '<h1 id="dashWelcomeTitle">Welcome back, ' + esc(userName) + '</h1>' +
+          '<p>Your stock position and store activity at a glance.</p>' +
         '</div>' +
-        '<div class="right" style="margin-left:auto"><button class="btn" type="button" data-go="#/material-received">' + icon('truck') + 'Record receipt</button>' +
-          '<button class="btn" type="button" data-go="#/material-issue">' + icon('package-minus') + 'Issue material</button></div>' +
-      '</div>' +
-      '<div class="stat-grid">' +
-        statCard('Total items', fmt(cards.totalItems), 'package', 'navy', 'Registered EDP items', '#/items') +
-        statCard('Items with stock', fmt(cards.availableStockItems), 'layers', 'good', 'Available quantity above zero', '#/stock-balance') +
-        statCard('Low stock', fmt(cards.lowStockItems), 'trending-down', 'warn', 'At or below alert quantity', '#/alerts') +
-        statCard('Out of stock', fmt(cards.outOfStockItems), 'package-x', 'bad', 'Zero available quantity', '#/alerts') +
-        statCard('Low stock without PI', fmt(cards.lowStockWithoutPurchaseIndent), 'clipboard-x', 'bad', 'No purchase indent linked', '#/alerts') +
-        statCard('Receipts today', fmt(cards.todayReceivedEntries), 'receipt', 'good', 'Material received entries', '#/material-received') +
-        statCard('Issues today', fmt(cards.todayIssueEntries), 'package-minus', 'navy', 'Material issue entries', '#/material-issue') +
-        statCard('Purchase indents', fmt(cards.totalPurchaseIndents), 'clipboard-list', 'navy', 'All recorded purchase indents', '#/purchase-indents') +
-      '</div>' +
-      '<div class="dash-grid">' +
-        '<section class="panel"><div class="panel-head"><div><h3>Monthly activity</h3><p>Receipt and issue entries per month in the selected range</p></div></div>' +
-          '<div class="panel-body">' + chartBlock('dashMonthly', monthly.length, 'No monthly activity in this range') + '</div></section>' +
-        '<section class="panel"><div class="panel-head"><div><h3>Stock distribution</h3><p>Items by current stock condition</p></div></div>' +
-          '<div class="panel-body">' + chartBlock('dashDist', dist.some(function (d) { return d.value > 0; }), 'No stock data yet') + '</div></section>' +
-      '</div>' +
-      '<div class="dash-grid-3 mt-16">' +
-        '<section class="panel"><div class="panel-head"><div><h3>Department activity</h3><p>Issue entries by department</p></div></div>' +
-          '<div class="panel-body">' + chartBlock('dashDept', deptActivity.length, 'No department issues yet') + '</div></section>' +
-        '<section class="panel"><div class="panel-head"><div><h3>Most issued items</h3><p>Issued quantities in each item unit</p></div></div>' +
-          '<div class="panel-body">' + chartBlock('dashMostIssued', mostIssued.length, 'No issues in this range') +
-          (mostIssued.length ? '<div class="tiny muted mt-8">Quantities are shown per item in its own unit of measurement.</div>' : '') + '</div></section>' +
-        '<section class="panel"><div class="panel-head"><div><h3>Stock attention</h3><p>Low and out of stock items</p></div>' +
-          '<a class="panel-link" href="#/alerts">View all' + icon('arrow-right') + '</a></div><div class="panel-body">' +
-          ((recent.alerts || []).length ? '<div class="recent-list">' + (recent.alerts || []).map(function (a) {
-            const dot = a.Stock_Condition === 'Out of Stock' ? 'bad' : (a.Has_Purchase_Indent ? 'warn' : 'bad');
-            return recentItem(dot, a.Item_Name + ' · ' + a.EDP_No, fmt(a.Available_Stock) + ' ' + a.Unit + ' available · alert ' + fmt(a.Alert_Qty), a.Has_Purchase_Indent ? 'PI raised' : 'No PI');
-          }).join('') + '</div>' : '<div class="empty-state" style="padding:22px"><p>All items are above their alert quantity.</p></div>') +
-        '</div></section>' +
-      '</div>' +
-      '<div class="dash-grid-3 mt-16">' +
-        '<section class="panel"><div class="panel-head"><div><h3>Recent purchase indents</h3><p>Latest raised indents</p></div><a class="panel-link" href="#/purchase-indents">Open' + icon('arrow-right') + '</a></div>' +
-          '<div class="panel-body">' + ((recent.purchaseIndents || []).length ? '<div class="recent-list">' + recent.purchaseIndents.map(function (p) {
-            return recentItem('navy', p.Purchase_Indent_No, p.Created_By || 'Purchase indent', p.Purchase_Indent_Date);
-          }).join('') + '</div>' : '<div class="empty-state" style="padding:22px"><p>No purchase indents yet.</p></div>') + '</div></section>' +
-        '<section class="panel"><div class="panel-head"><div><h3>Recent material received</h3><p>Latest store receipts</p></div><a class="panel-link" href="#/material-received">Open' + icon('arrow-right') + '</a></div>' +
-          '<div class="panel-body">' + ((recent.materialReceived || []).length ? '<div class="recent-list">' + recent.materialReceived.map(function (r) {
-            return recentItem('good', r.Invoice_No, r.PO_No + ' · ' + (r.Supplier_Name || 'Supplier'), r.Received_Date);
-          }).join('') + '</div>' : '<div class="empty-state" style="padding:22px"><p>No receipts recorded yet.</p></div>') + '</div></section>' +
-        '<section class="panel"><div class="panel-head"><div><h3>Recent material issues</h3><p>Latest department issues</p></div><a class="panel-link" href="#/material-issue">Open' + icon('arrow-right') + '</a></div>' +
-          '<div class="panel-body">' + ((recent.materialIssues || []).length ? '<div class="recent-list">' + recent.materialIssues.map(function (r) {
-            return recentItem('navy', r.Indent_No, (r.Department_Name || 'Department') + ' · ' + (r.Received_By || 'Received by'), r.Indent_Issue_Date);
-          }).join('') + '</div>' : '<div class="empty-state" style="padding:22px"><p>No issues recorded yet.</p></div>') + '</div></section>' +
-      '</div>' +
+        '<div class="dash-date-card"><span>Today</span><strong>' + esc(todayDisplay) + '</strong><span class="tiny muted">Asia/Kolkata</span></div>' +
+      '</section>' +
+      '<section class="dash-section" aria-labelledby="dashQuickTitle">' +
+        '<div class="dash-section-head"><div><h2 id="dashQuickTitle">Quick Actions</h2><p>Record a transaction or check stock without searching the menu.</p></div></div>' +
+        '<div class="quick-grid">' +
+          quickActionCard('dashQuickReceived', 'Material Received', 'Record stock arriving in the store', 'truck', 'good', !canAct) +
+          quickActionCard('dashQuickIssue', 'Material Issue', 'Issue stock to a department', 'package-minus', 'warn', !canAct) +
+          quickActionCard('dashQuickIndent', 'Purchase Indent', 'Raise a replenishment request', 'clipboard-list', 'navy', !canAct) +
+          quickActionCard('dashQuickStock', 'Check Stock', 'Review current stock and conditions', 'layers', 'teal', false) +
+        '</div>' +
+      '</section>' +
+      '<section class="dash-section" aria-labelledby="dashStockTitle">' +
+        '<div class="dash-section-head"><div><h2 id="dashStockTitle">Current Stock Summary</h2><p>Live position across all registered items.</p></div>' +
+          '<a class="panel-link" href="#/stock-balance">Open stock balance' + icon('arrow-right') + '</a></div>' +
+        '<div class="stat-grid dash-stock-grid">' +
+          statCard('Total Items', fmt(totalItems), 'package', 'navy', 'All registered EDP items', '#/stock-balance') +
+          statCard('Sufficient Stock', fmt(sufficientItems), 'circle-check', 'good', 'Above alert quantity', routeWithParams('stock-balance', { condition: 'Sufficient Stock' })) +
+          statCard('Low Stock', fmt(lowItems), 'trending-down', 'warn', 'At or below alert quantity', routeWithParams('stock-balance', { condition: 'Low Stock' })) +
+          statCard('Out of Stock', fmt(outItems), 'package-x', 'bad', 'Zero available quantity', routeWithParams('stock-balance', { condition: 'Out of Stock' })) +
+        '</div>' +
+      '</section>' +
+      '<section class="dash-section" aria-labelledby="dashAttentionTitle">' +
+        '<div class="panel dash-panel">' +
+          '<div class="panel-head dash-panel-head"><div><h3 id="dashAttentionTitle">Items Needing Attention</h3><p>Out-of-stock items appear first, followed by low-stock items.</p></div>' +
+            '<a class="panel-link" href="#/alerts">View all' + icon('arrow-right') + '</a></div>' +
+          '<div class="panel-body"><div id="dashAttentionTable"></div></div>' +
+        '</div>' +
+      '</section>' +
+      '<section class="dash-section" aria-labelledby="dashActivityTitle">' +
+        '<div class="dash-section-head"><div><h2 id="dashActivityTitle">Today’s Activity</h2><p>Transactions recorded today in Asia/Kolkata.</p></div></div>' +
+        '<div class="activity-grid">' +
+          activityCard(receivedTodayRoute, 'Material Received Today', receivedTodayCount, 'truck', 'good', 'Open today’s receipts') +
+          activityCard(issueTodayRoute, 'Material Issued Today', issueTodayCount, 'package-minus', 'warn', 'Open today’s issues') +
+          activityCard(piTodayRoute, 'Purchase Indents Today', piToday.length, 'clipboard-plus', 'navy', 'Open today’s indents') +
+        '</div>' +
+      '</section>' +
+      '<section class="dash-section" aria-labelledby="dashRecentTitle">' +
+        '<div class="panel dash-panel dash-recent-panel">' +
+          '<div class="panel-head dash-panel-head">' +
+            '<div><h3 id="dashRecentTitle">Recent Transactions</h3><p>Latest five material receipts and issues.</p></div>' +
+            '<div class="dash-tabs" role="tablist" aria-label="Recent transaction type">' +
+              '<button class="dash-tab" id="dashTabReceived" type="button" role="tab" aria-selected="true" aria-controls="dashPanelReceived" data-dash-tab="received">Material Received</button>' +
+              '<button class="dash-tab" id="dashTabIssue" type="button" role="tab" aria-selected="false" aria-controls="dashPanelIssue" tabindex="-1" data-dash-tab="issue">Material Issue</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="panel-body">' +
+            '<div class="dash-tab-panel" id="dashPanelReceived" role="tabpanel" aria-labelledby="dashTabReceived" data-dash-panel="received">' +
+              '<div class="dash-recent-actions"><span>Latest 5 receipts</span><a class="panel-link" href="#/material-received">View all' + icon('arrow-right') + '</a></div>' +
+              dashboardRecentTable('received', recentReceived) +
+            '</div>' +
+            '<div class="dash-tab-panel" id="dashPanelIssue" role="tabpanel" aria-labelledby="dashTabIssue" data-dash-panel="issue" hidden>' +
+              '<div class="dash-recent-actions"><span>Latest 5 issues</span><a class="panel-link" href="#/material-issue">View all' + icon('arrow-right') + '</a></div>' +
+              dashboardRecentTable('issue', recentIssues) +
+            '</div>' +
+          '</div>' +
+        '</div>' +
+      '</section>' +
     '</div>';
 
-    const fromEl = $('#dashFrom');
-    const toEl = $('#dashTo');
-    $('#dashApply').addEventListener('click', function () {
-      state.dashboardRange = { from: fromEl.value, to: toEl.value };
-      handleRoute();
-    });
-    $$('[data-dash-preset]').forEach(function (btn) {
-      btn.addEventListener('click', function () {
-        const preset = btn.getAttribute('data-dash-preset');
-        if (preset === '30d') state.dashboardRange = { from: daysAgoInput(30), to: todayInput() };
-        else if (preset === '90d') state.dashboardRange = { from: daysAgoInput(90), to: todayInput() };
-        else if (preset === '6m') state.dashboardRange = { from: monthsAgoInput(5, true), to: todayInput() };
-        else state.dashboardRange = { from: monthsAgoInput(11, true), to: todayInput() };
-        handleRoute();
+    if (canAct) {
+      const receivedBtn = $('#dashQuickReceived');
+      const issueBtn = $('#dashQuickIssue');
+      const indentBtn = $('#dashQuickIndent');
+      if (receivedBtn) receivedBtn.addEventListener('click', function () { openMaterialReceivedForm({}); });
+      if (issueBtn) issueBtn.addEventListener('click', function () { openMaterialIssueForm(); });
+      if (indentBtn) indentBtn.addEventListener('click', function () { openPurchaseIndentForm(null); });
+    }
+    const stockBtn = $('#dashQuickStock');
+    if (stockBtn) stockBtn.addEventListener('click', function () { location.hash = '#/stock-balance'; });
+
+    const tabButtons = $$('[data-dash-tab]');
+    const tabPanels = $$('[data-dash-panel]');
+    function selectDashboardTab(key, focusTab) {
+      tabButtons.forEach(function (btn) {
+        const active = btn.getAttribute('data-dash-tab') === key;
+        btn.setAttribute('aria-selected', active ? 'true' : 'false');
+        btn.tabIndex = active ? 0 : -1;
+        if (active && focusTab) btn.focus();
+      });
+      tabPanels.forEach(function (panel) {
+        panel.hidden = panel.getAttribute('data-dash-panel') !== key;
+      });
+    }
+    tabButtons.forEach(function (btn, index) {
+      btn.addEventListener('click', function () { selectDashboardTab(btn.getAttribute('data-dash-tab'), false); });
+      btn.addEventListener('keydown', function (event) {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const offset = event.key === 'ArrowRight' ? 1 : -1;
+        const next = tabButtons[(index + offset + tabButtons.length) % tabButtons.length];
+        selectDashboardTab(next.getAttribute('data-dash-tab'), true);
       });
     });
 
-    drawDashboardCharts(data);
-  }
-
-  function drawDashboardCharts(data) {
-    const theme = chartTheme();
-    const charts = data.charts || {};
-    const monthly = charts.monthly || [];
-    if (monthly.length) {
-      mountChart('dashMonthly', {
-        type: 'bar',
-        data: {
-          labels: monthly.map(function (m) { return m.label; }),
-          datasets: [
-            { label: 'Receipts', data: monthly.map(function (m) { return m.received; }), backgroundColor: theme.teal, borderRadius: 5, maxBarThickness: 26 },
-            { label: 'Issues', data: monthly.map(function (m) { return m.issued; }), backgroundColor: theme.orange, borderRadius: 5, maxBarThickness: 26 }
-          ]
-        },
-        options: baseChartOptions(theme)
-      });
-    }
-    const dist = (charts.stockDistribution || []).filter(function (d) { return d.value >= 0; });
-    if (dist.length && dist.some(function (d) { return d.value > 0; })) {
-      const options = baseChartOptions(theme);
-      delete options.scales;
-      options.plugins.legend.position = 'bottom';
-      options.cutout = '62%';
-      mountChart('dashDist', {
-        type: 'doughnut',
-        data: {
-          labels: dist.map(function (d) { return d.label; }),
-          datasets: [{ data: dist.map(function (d) { return d.value; }), backgroundColor: [theme.green, theme.orange, theme.red], borderWidth: 0 }]
-        },
-        options: options
-      });
-    }
-    const dept = (charts.departmentActivity || []).slice(0, 8);
-    if (dept.length) {
-      const options = baseChartOptions(theme);
-      options.indexAxis = 'y';
-      mountChart('dashDept', {
-        type: 'bar',
-        data: {
-          labels: dept.map(function (d) { return d.department; }),
-          datasets: [{ label: 'Issue entries', data: dept.map(function (d) { return d.entries; }), backgroundColor: theme.navy, borderRadius: 5, maxBarThickness: 20 }]
-        },
-        options: options
-      });
-    }
-    const most = (charts.mostIssued || []).slice(0, 8);
-    if (most.length) {
-      const options = baseChartOptions(theme);
-      options.indexAxis = 'y';
-      options.plugins.legend.display = false;
-      mountChart('dashMostIssued', {
-        type: 'bar',
-        data: {
-          labels: most.map(function (m) { return m.Item_Name + ' (' + m.Unit + ')'; }),
-          datasets: [{ label: 'Issued quantity', data: most.map(function (m) { return m.Issued_Qty; }), backgroundColor: theme.teal, borderRadius: 5, maxBarThickness: 18 }]
-        },
-        options: options
-      });
-    }
+    new DataTable($('#dashAttentionTable'), {
+      columns: dashboardAttentionColumns(canAct),
+      rows: attentionRows,
+      pageSize: 6,
+      emptyIcon: 'bell-off',
+      emptyTitle: 'No items need attention',
+      emptyText: 'All items are above their minimum alert quantity.',
+      onAction: function (action, row) {
+        if (action === 'indent') raiseIndentFromAlert(row);
+      }
+    });
   }
 
   /* --------------------------------------------------------------------------
@@ -1889,8 +2391,14 @@
       '<div class="tiny muted mt-8">' + receivedLines + ' of ' + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' received</div>';
   }
 
-  async function renderPurchaseIndents() {
-    const data = await task(api('getPurchaseIndents'), 'Loading purchase indents…');
+  async function renderPurchaseIndents(params) {
+    const query = params || {};
+    const initialFrom = dateToInput(query.from);
+    const initialTo = dateToInput(query.to);
+    const initialFilters = {};
+    if (initialFrom) initialFilters.from = initialFrom;
+    if (initialTo) initialFilters.to = initialTo;
+    const data = await task(api('getPurchaseIndents', initialFilters), 'Loading purchase indents…');
     const cols = [
       { key: 'Purchase_Indent_No', label: 'Purchase indent', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.Purchase_Indent_No) + '</strong>'; } },
       { key: 'Purchase_Indent_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Purchase_Indent_Date); } },
@@ -1918,8 +2426,8 @@
       '</div><div class="right"><span class="tiny muted">Requested quantities are shown per item in the detail view.</span></div></div>' +
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="piSearch" placeholder="Search PI number, item, EDP or remarks"></div>' +
-        '<div class="field"><label>From date</label><input class="input" type="date" id="piFrom"></div>' +
-        '<div class="field"><label>To date</label><input class="input" type="date" id="piTo"></div>' +
+        '<div class="field"><label>From date</label><input class="input" type="date" id="piFrom" value="' + escAttr(initialFrom) + '"></div>' +
+        '<div class="field"><label>To date</label><input class="input" type="date" id="piTo" value="' + escAttr(initialTo) + '"></div>' +
       '</div>' +
       '<div id="piTable"></div></div>';
 
@@ -2217,8 +2725,14 @@
    * Material received
    * -------------------------------------------------------------------------- */
 
-  async function renderMaterialReceived() {
-    const data = await task(api('getMaterialReceivedHistory'), 'Loading material receipts…');
+  async function renderMaterialReceived(params) {
+    const query = params || {};
+    const initialFrom = dateToInput(query.from);
+    const initialTo = dateToInput(query.to);
+    const initialFilters = {};
+    if (initialFrom) initialFilters.from = initialFrom;
+    if (initialTo) initialFilters.to = initialTo;
+    const data = await task(api('getMaterialReceivedHistory', initialFilters), 'Loading material receipts…');
     const cols = [
       { key: 'Received_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Received_Date); } },
       { key: 'PO_No', label: 'PO number', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.PO_No) + '</strong>'; } },
@@ -2245,8 +2759,8 @@
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="mrSearch" placeholder="Search PO, invoice, supplier, EDP or item"></div>' +
         '<div class="field"><label>Supplier</label><select class="select" id="mrSupplier">' + optionHtml([{ value: '', label: 'All suppliers' }].concat(state.suppliers.map(function (s) { return { value: s.Supplier_ID, label: s.Supplier_Name }; })), '') + '</select></div>' +
-        '<div class="field"><label>From date</label><input class="input" type="date" id="mrFrom"></div>' +
-        '<div class="field"><label>To date</label><input class="input" type="date" id="mrTo"></div>' +
+        '<div class="field"><label>From date</label><input class="input" type="date" id="mrFrom" value="' + escAttr(initialFrom) + '"></div>' +
+        '<div class="field"><label>To date</label><input class="input" type="date" id="mrTo" value="' + escAttr(initialTo) + '"></div>' +
       '</div>' +
       '<div id="mrTable"></div></div>';
 
@@ -2373,14 +2887,24 @@
       '</div>' +
       '<div class="form-grid cols-3 mt-12">' +
         '<div class="field"><label>Supplier</label><div id="mrF_supplier"></div></div>' +
-        '<div class="field"><label>Link purchase indent (optional)</label><div id="mrF_pi"></div><div class="field-hint">Selecting a PI fills its outstanding lines with linked indent item IDs.</div></div>' +
+        '<div class="field"><label>Link purchase indent (optional)</label><div id="mrF_pi"></div><div class="field-hint">Selecting a PI loads all of its items. Only positive received quantities are saved.</div></div>' +
         '<div class="field"><label>Remarks</label><input class="input" type="text" id="mrF_remarks" placeholder="Optional"></div>' +
+      '</div>' +
+      '<div id="mrPiContext" class="mr-pi-context mt-12" hidden>' +
+        '<div><span class="tiny muted">Purchase indent</span><strong id="mrPiNo">&mdash;</strong></div>' +
+        '<div><span class="tiny muted">Indent date</span><strong id="mrPiDate">&mdash;</strong></div>' +
       '</div>' +
       '<div class="section-title">' + icon('package-check') + 'PO-wise quantity already received</div>' +
       '<div id="mrPoTotals"><div class="tiny muted">Enter a PO number to see quantities already received for each item on that PO.</div></div>' +
-      '<div class="line-editor mt-16"><div class="line-editor-head"><strong>Received items</strong>' +
+      '<div class="line-editor mt-16 mr-table-panel"><div class="line-editor-head"><strong>Received items</strong>' +
+        '<span class="tiny muted">Enter only the quantities that physically arrived.</span>' +
         '<button class="btn btn-sm" type="button" id="mrAddLine">' + icon('plus') + 'Add item</button></div>' +
-        '<div class="line-editor-body" id="mrLines"></div></div>' +
+        '<div class="mr-table-wrap"><table class="data compact mr-items-table">' +
+          '<colgroup><col class="mr-col-no"><col class="mr-col-edp"><col class="mr-col-item"><col class="mr-col-unit">' +
+          '<col class="mr-col-req"><col class="mr-col-recv"></colgroup>' +
+          '<thead><tr><th class="mr-no-col">S.No</th><th class="mr-edp-col">EDP Number</th><th class="mr-item-col">Item Name</th><th class="mr-unit-col">Unit</th>' +
+          '<th class="num mr-req-col">Requested Qty</th><th class="num mr-recv-col">Received Qty</th></tr></thead>' +
+          '<tbody id="mrLines"></tbody></table></div></div>' +
       '<div class="modal-note mt-12">Duplicate invoices for the same supplier are blocked. The same invoice number can exist for a different supplier.</div>',
       footer: '<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="button" id="mrSave">' + icon('check') + 'Save receipt</button>',
       onMount: function (ref) {
@@ -2394,14 +2918,47 @@
           onChange: function (value) { supplierId = value; }
         });
         let purchaseIndentId = opts.purchaseIndentId || '';
+        let lastPiId = purchaseIndentId;
+        const linesEl = $('#mrLines');
+
+        function setPiContext(d, fallback) {
+          const box = $('#mrPiContext');
+          if (!box) return;
+          const src = d || {};
+          const fb = fallback || {};
+          const no = src.Purchase_Indent_No || fb.Purchase_Indent_No || '';
+          const date = src.Purchase_Indent_Date || fb.Purchase_Indent_Date || '';
+          $('#mrPiNo').textContent = no || '—';
+          $('#mrPiDate').textContent = date || '—';
+          box.hidden = !(no || date);
+        }
+        function hasUnsavedQuantities() {
+          return lines.some(function (l) {
+            return num(l.qtyEl.value) > 0 || (!l.purchaseIndentItemId && (!!l.edpNo || String(l.qtyEl.value).trim() !== ''));
+          });
+        }
+        function renumberRows() {
+          lines.forEach(function (l, i) { if (l.noEl) l.noEl.textContent = String(i + 1); });
+        }
+
         const piCombo = createCombo({
           mount: $('#mrF_pi'),
           placeholder: 'Search purchase indent',
           options: [],
-          onChange: function (value, raw) {
-            purchaseIndentId = value;
-            if (raw) fillFromPurchaseIndent(raw.Purchase_Indent_ID);
-            else if (!value) purchaseIndentId = '';
+          onChange: async function (value, raw) {
+            const next = value || '';
+            if (next === lastPiId) return;
+            if (hasUnsavedQuantities()) {
+              const proceed = await openConfirm({
+                title: 'Replace received quantities?',
+                message: 'Changing the purchase indent will replace the items and discard the quantities currently entered in this form.',
+                confirmText: 'Replace items',
+                cancelText: 'Keep editing'
+              });
+              if (!proceed) { piCombo.setValue(lastPiId, true); return; }
+            }
+            const loaded = await fillFromPurchaseIndent(next, raw);
+            if (!loaded) piCombo.setValue(lastPiId, true);
           }
         });
         api('getPurchaseIndents').then(function (pis) {
@@ -2409,99 +2966,128 @@
             return { value: p.Purchase_Indent_ID, label: p.Purchase_Indent_No, meta: p.Purchase_Indent_Date + ' · ' + p.Item_Count + ' items', raw: p };
           }));
           if (purchaseIndentId) {
+            const selected = (pis || []).filter(function (p) { return p.Purchase_Indent_ID === purchaseIndentId; })[0];
             piCombo.setValue(purchaseIndentId, true);
-            fillFromPurchaseIndent(purchaseIndentId);
+            fillFromPurchaseIndent(purchaseIndentId, selected);
           }
-        }).catch(function () {});
+        }).catch(function () { if (!lines.length) addLine(null); });
 
-        const linesEl = $('#mrLines');
-        function addLine(initial, editing) {
+        function addLine(initial) {
           const init = initial || {};
+          const linkedId = init.Purchase_Indent_Item_ID || init.purchaseIndentItemId || '';
+          const edpNo = init.EDP_No || init.edpNo || '';
+          const master = findItem(edpNo);
           const line = {
-            edpNo: init.EDP_No || init.edpNo || '',
-            item: findItem(init.EDP_No || init.edpNo),
-            purchaseIndentItemId: init.Purchase_Indent_Item_ID || init.purchaseIndentItemId || '',
-            linkedEdp: (init.Purchase_Indent_Item_ID || init.purchaseIndentItemId) ? (init.EDP_No || init.edpNo) : ''
+            edpNo: edpNo,
+            item: master || (init.Item_Name ? { EDP_No: edpNo, Item_Name: init.Item_Name, Unit: init.Unit, Available_Stock: init.Available_Stock } : null),
+            purchaseIndentItemId: linkedId,
+            requestedQty: init.Requested_Qty !== undefined ? init.Requested_Qty : init.requestedQty
           };
-          const wrap = document.createElement('div');
-          wrap.className = 'mr-line';
-          wrap.innerHTML = '<div class="mr-line-top">' +
-            '<div class="field"><label>Item</label><div data-combo></div><div class="field-hint" data-hint></div></div>' +
-            '<div class="field pi-qty"><label>Received qty</label><input class="input num" type="number" min="0" step="any" data-qty placeholder="0"></div>' +
-            '<button class="line-remove" type="button" data-remove aria-label="Remove line">' + icon('x') + '</button>' +
-            '</div>' +
-            '<div class="field mt-8"><label>Note</label><input class="input" type="text" data-note placeholder="Optional line note"></div>';
-          linesEl.appendChild(wrap);
-          const hintEl = wrap.querySelector('[data-hint]');
-          const qtyEl = wrap.querySelector('[data-qty]');
-          const combo = createCombo({
-            mount: wrap.querySelector('[data-combo]'),
-            placeholder: 'Search item by name or EDP',
-            options: itemComboOptions({ includeInactive: true }),
-            value: line.edpNo,
-            onChange: function (value, raw) {
-              line.edpNo = value || '';
-              line.item = raw || null;
-              if (line.purchaseIndentItemId && line.linkedEdp && normalizeKey(value) !== normalizeKey(line.linkedEdp)) {
-                line.purchaseIndentItemId = '';
-                line.linkedEdp = '';
-              }
-              updateHint();
-            }
-          });
-          function updateHint() {
-            if (!line.item) { hintEl.textContent = ''; return; }
-            let text = 'Current stock ' + fmt(line.item.Available_Stock) + ' ' + line.item.Unit;
-            const poKey = normalizeKey($('#mrF_po').value);
-            const received = poTotals[normalizeKey(line.item.EDP_No)];
-            if (received) text += ' · already received on this PO: ' + fmt(received.Received_Qty) + ' ' + line.item.Unit;
-            if (line.purchaseIndentItemId) text += ' · linked to purchase indent line';
-            hintEl.textContent = text;
-          }
-          line.combo = combo;
+          const row = document.createElement('tr');
+          row.className = 'mr-row' + (linkedId ? ' linked' : '');
+          row.innerHTML = '<td class="mr-no" data-no></td>' +
+            '<td class="mr-edp" data-edp></td>' +
+            '<td class="mr-item" data-item></td>' +
+            '<td class="mr-unit" data-unit></td>' +
+            '<td class="num mr-req" data-requested></td>' +
+            '<td class="mr-qty-cell"><input class="input num" type="number" min="0" step="any" data-qty placeholder="0" aria-label="Received quantity"></td>';
+          linesEl.appendChild(row);
+
+          const noEl = row.querySelector('[data-no]');
+          const edpEl = row.querySelector('[data-edp]');
+          const itemEl = row.querySelector('[data-item]');
+          const unitEl = row.querySelector('[data-unit]');
+          const requestedEl = row.querySelector('[data-requested]');
+          const qtyEl = row.querySelector('[data-qty]');
+
+          line.noEl = noEl;
           line.qtyEl = qtyEl;
-          line.hintEl = hintEl;
-          line.updateHint = updateHint;
-          line.wrap = wrap;
-          if (init.Received_Qty !== undefined) qtyEl.value = init.Received_Qty;
-          wrap.querySelector('[data-remove]').addEventListener('click', function () {
-            if (lines.length === 1) { combo.clear(); qtyEl.value = ''; line.edpNo = ''; line.item = null; line.purchaseIndentItemId = ''; line.linkedEdp = ''; updateHint(); return; }
-            const idx = lines.indexOf(line);
-            if (idx !== -1) lines.splice(idx, 1);
-            if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
-          });
+          line.row = row;
+
+          if (linkedId) {
+            edpEl.textContent = edpNo || '—';
+            itemEl.innerHTML = '<span class="mr-item-name">' + esc(init.Item_Name || (line.item && line.item.Item_Name) || '') + '</span>';
+            unitEl.textContent = init.Unit || (line.item && line.item.Unit) || '—';
+            requestedEl.textContent = line.requestedQty !== undefined && line.requestedQty !== '' ? fmt(line.requestedQty) : '—';
+            qtyEl.value = '0';
+          } else {
+            edpEl.textContent = '—';
+            unitEl.textContent = '—';
+            requestedEl.textContent = '—';
+            itemEl.innerHTML = '<div class="mr-item-control"><div data-combo></div>' +
+              '<button class="line-remove mr-inline-remove" type="button" data-remove aria-label="Remove item">' + icon('x') + '</button></div>';
+            line.combo = createCombo({
+              mount: itemEl.querySelector('[data-combo]'),
+              placeholder: 'Search item by name or EDP',
+              options: itemComboOptions({ includeInactive: true }),
+              value: line.edpNo,
+              onChange: function (value, raw) {
+                line.edpNo = value || '';
+                line.item = raw || findItem(value);
+                edpEl.textContent = line.edpNo || '—';
+                unitEl.textContent = (line.item && line.item.Unit) || '—';
+              }
+            });
+          }
+          const removeBtn = row.querySelector('[data-remove]');
+          if (removeBtn) {
+            removeBtn.addEventListener('click', function () {
+              const idx = lines.indexOf(line);
+              if (idx !== -1) lines.splice(idx, 1);
+              if (row.parentNode) row.parentNode.removeChild(row);
+              renumberRows();
+              if (!lines.length) addLine(null);
+            });
+          }
           lines.push(line);
-          updateHint();
+          renumberRows();
           return line;
         }
         function resetLines() {
-          lines.slice().forEach(function (l) { if (l.wrap.parentNode) l.wrap.parentNode.removeChild(l.wrap); });
+          lines.slice().forEach(function (l) { if (l.row.parentNode) l.row.parentNode.removeChild(l.row); });
           lines.length = 0;
         }
-        async function fillFromPurchaseIndent(id) {
-          try {
-            const d = await task(api('getPurchaseIndentDetails', id), 'Loading purchase indent lines…');
+        async function fillFromPurchaseIndent(id, raw) {
+          const key = String(id || '').trim();
+          if (!key) {
             resetLines();
-            const outstanding = (d.Items || []).map(function (i) {
-              const remaining = r3(Math.max(0, num(i.Requested_Qty) - num(i.Received_Qty)));
-              return {
-                EDP_No: i.EDP_No,
-                Received_Qty: remaining > 0 ? remaining : i.Requested_Qty,
-                Purchase_Indent_Item_ID: i.Purchase_Indent_Item_ID
-              };
+            addLine(null);
+            purchaseIndentId = '';
+            lastPiId = '';
+            setPiContext(null);
+            return true;
+          }
+          try {
+            const d = await task(api('getPurchaseIndentDetails', key), 'Loading purchase indent items…');
+            const source = (d && (d.Items || d.Lines)) || [];
+            resetLines();
+            source.forEach(function (i) {
+              addLine({
+                Purchase_Indent_Item_ID: i.Purchase_Indent_Item_ID || '',
+                EDP_No: i.EDP_No || '',
+                Item_Name: i.Item_Name || '',
+                Unit: i.Unit || '',
+                Requested_Qty: i.Requested_Qty !== undefined ? i.Requested_Qty : i.requestedQty
+              });
             });
-            if (!outstanding.length) addLine(null);
-            else outstanding.forEach(function (i) { addLine(i); });
-            purchaseIndentId = d.Purchase_Indent_ID;
+            if (!source.length) addLine(null);
+            purchaseIndentId = (d && d.Purchase_Indent_ID) || key;
+            lastPiId = purchaseIndentId;
+            setPiContext(d, raw);
+            return true;
           } catch (error) {
-            showError(error, 'Could not load purchase indent');
+            if (!lines.length) addLine(null);
+            showError(error, 'Could not load purchase indent items');
+            return false;
           }
         }
         function refreshPoTotals() {
-          const po = $('#mrF_po').value.trim();
+          const poEl = $('#mrF_po');
           const box = $('#mrPoTotals');
+          if (!poEl || !box) return;
+          const po = poEl.value.trim();
           Object.keys(poTotals).forEach(function (k) { delete poTotals[k]; });
-          if (!po) { box.innerHTML = '<div class="tiny muted">Enter a PO number to see quantities already received for each item on that PO.</div>'; lines.forEach(function (l) { l.updateHint(); }); return; }
+          if (!po) { box.innerHTML = '<div class="tiny muted">Enter a PO number to see quantities already received for each item on that PO.</div>'; return; }
           box.innerHTML = loadingBlock('Checking PO history…');
           api('getPOWiseReceivedReport', { poNo: po }).then(function (rows) {
             const matched = (rows || []).filter(function (r) { return normalizeKey(r.PO_No) === normalizeKey(po); });
@@ -2514,14 +3100,13 @@
                   { key: 'Invoice_Count', label: 'Invoices', align: 'right' }
                 ], matched)
               : '<div class="tiny muted">No receipts recorded for this PO yet.</div>';
-            lines.forEach(function (l) { l.updateHint(); });
           }).catch(function (error) {
             box.innerHTML = '<div class="modal-note bad">' + esc(error.message) + '</div>';
           });
         }
         $('#mrF_po').addEventListener('input', debounce(refreshPoTotals, 500));
         $('#mrAddLine').addEventListener('click', function () { addLine(null); });
-        addLine(null);
+        if (!purchaseIndentId) addLine(null);
 
         $('#mrSave').addEventListener('click', async function () {
           const payload = {
@@ -2532,7 +3117,7 @@
             supplierId: supplierId,
             purchaseIndentId: purchaseIndentId || '',
             remarks: $('#mrF_remarks').value.trim(),
-            items: lines.map(function (l) {
+            items: lines.filter(function (l) { return num(l.qtyEl.value) > 0; }).map(function (l) {
               return { edpNo: l.edpNo, receivedQty: l.qtyEl.value, purchaseIndentItemId: l.purchaseIndentItemId || '' };
             })
           };
@@ -2540,7 +3125,7 @@
           if (!payload.poNo) { toast('PO number required', 'Enter the purchase order number.', 'warn'); $('#mrF_po').focus(); return; }
           if (!payload.invoiceNo) { toast('Invoice required', 'Enter the supplier invoice number.', 'warn'); $('#mrF_invoice').focus(); return; }
           if (!payload.supplierId) { toast('Supplier required', 'Select the supplier for this invoice.', 'warn'); supplierCombo.focus(); return; }
-          if (!payload.items.length) { toast('Add received items', 'Add at least one received item line.', 'warn'); return; }
+          if (!payload.items.length) { toast('Received quantity required', 'Enter a received quantity for at least one item.', 'warn'); return; }
           for (let i = 0; i < payload.items.length; i++) {
             const item = payload.items[i];
             if (!item.edpNo) { toast('Item required', 'Choose an item for line ' + (i + 1) + '.', 'warn'); return; }
@@ -2572,8 +3157,14 @@
    * Material issue
    * -------------------------------------------------------------------------- */
 
-  async function renderMaterialIssue() {
-    const data = await task(api('getMaterialIssueHistory'), 'Loading material issues…');
+  async function renderMaterialIssue(params) {
+    const query = params || {};
+    const initialFrom = dateToInput(query.from);
+    const initialTo = dateToInput(query.to);
+    const initialFilters = {};
+    if (initialFrom) initialFilters.from = initialFrom;
+    if (initialTo) initialFilters.to = initialTo;
+    const data = await task(api('getMaterialIssueHistory', initialFilters), 'Loading material issues…');
     const cols = [
       { key: 'Indent_Issue_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Indent_Issue_Date); } },
       { key: 'Indent_No', label: 'Indent number', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.Indent_No) + '</strong>'; } },
@@ -2599,8 +3190,8 @@
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="issueSearch" placeholder="Search indent, department, EDP, item or receiver"></div>' +
         '<div class="field"><label>Department</label><select class="select" id="issueDept">' + optionHtml([{ value: '', label: 'All departments' }].concat(state.departments.map(function (d) { return { value: d.Department_ID, label: d.Department_Name }; })), '') + '</select></div>' +
-        '<div class="field"><label>From date</label><input class="input" type="date" id="issueFrom"></div>' +
-        '<div class="field"><label>To date</label><input class="input" type="date" id="issueTo"></div>' +
+        '<div class="field"><label>From date</label><input class="input" type="date" id="issueFrom" value="' + escAttr(initialFrom) + '"></div>' +
+        '<div class="field"><label>To date</label><input class="input" type="date" id="issueTo" value="' + escAttr(initialTo) + '"></div>' +
       '</div>' +
       '<div id="issueTable"></div></div>';
 
@@ -2702,7 +3293,10 @@
       '</div>' +
       '<div class="line-editor mt-16"><div class="line-editor-head"><strong>Issued items</strong>' +
         '<button class="btn btn-sm" type="button" id="issueAddLine">' + icon('plus') + 'Add item</button></div>' +
-        '<div class="line-editor-body" id="issueLines"></div></div>' +
+        '<div class="line-editor-body"><div class="issue-table-wrap"><table class="issue-items-table">' +
+          '<colgroup><col class="issue-col-no"><col class="issue-col-item"><col class="issue-col-avail"><col class="issue-col-qty"><col class="issue-col-balance"><col class="issue-col-act"></colgroup>' +
+          '<thead><tr><th class="issue-no-col" scope="col">S.No</th><th class="issue-item-col" scope="col">Item</th><th class="issue-avail-col" scope="col">Available Qty</th><th class="issue-qty-col" scope="col">Issue Qty</th><th class="issue-balance-col" scope="col">Balance Qty</th><th class="issue-act-col" scope="col" aria-label="Remove"></th></tr></thead>' +
+          '<tbody id="issueLines"></tbody></table></div></div></div>' +
       '<div class="modal-note mt-12">Issuing more than the available balance is blocked by the server. Duplicate item lines are combined automatically.</div>',
       footer: '<button class="btn" type="button" data-close>Cancel</button><button class="btn btn-primary" type="button" id="issueSave">' + icon('check') + 'Save issue</button>',
       onMount: function (ref) {
@@ -2715,18 +3309,27 @@
           onChange: function (value) { departmentId = value; }
         });
         const linesEl = $('#issueLines');
+        function renumberLines() {
+          Array.prototype.forEach.call(linesEl.querySelectorAll('.issue-item-row'), function (row, index) {
+            const noEl = row.querySelector('[data-no]');
+            if (noEl) noEl.textContent = String(index + 1);
+          });
+        }
         function addLine(initial) {
           const init = initial || {};
           const line = { edpNo: init.edpNo || '', item: findItem(init.edpNo) };
-          const wrap = document.createElement('div');
-          wrap.className = 'issue-line';
-          wrap.innerHTML = '<div class="issue-line-top">' +
-            '<div class="field"><label>Item</label><div data-combo></div><div class="field-hint" data-hint></div></div>' +
-            '<div class="field pi-qty"><label>Issued qty</label><input class="input num" type="number" min="0" step="any" data-qty placeholder="0"></div>' +
-            '<button class="line-remove" type="button" data-remove aria-label="Remove line">' + icon('x') + '</button>' +
-            '</div>';
+          const wrap = document.createElement('tr');
+          wrap.className = 'issue-item-row';
+          wrap.innerHTML = '<td class="issue-no" data-no></td>' +
+            '<td class="issue-item-cell"><div data-combo></div><div class="field-hint" data-hint></div></td>' +
+            '<td class="issue-avail-cell"><span class="num" data-available>&mdash;</span></td>' +
+            '<td class="issue-qty-cell"><input class="input num" type="number" min="0" step="any" data-qty placeholder="0" aria-label="Issue quantity"></td>' +
+            '<td class="issue-balance-cell"><span class="num" data-balance>&mdash;</span></td>' +
+            '<td class="issue-act-cell"><button class="line-remove" type="button" data-remove aria-label="Remove line">' + icon('x') + '</button></td>';
           linesEl.appendChild(wrap);
           const hintEl = wrap.querySelector('[data-hint]');
+          const availableEl = wrap.querySelector('[data-available]');
+          const balanceEl = wrap.querySelector('[data-balance]');
           const qtyEl = wrap.querySelector('[data-qty]');
           const combo = createCombo({
             mount: wrap.querySelector('[data-combo]'),
@@ -2735,22 +3338,38 @@
             value: line.edpNo,
             onChange: function (value, raw) { line.edpNo = value || ''; line.item = raw || null; updateHint(); }
           });
+          combo.el.querySelector('.combo-input').setAttribute('aria-label', 'Item');
           function updateHint() {
-            if (!line.item) { hintEl.textContent = ''; hintEl.style.color = ''; return; }
+            if (!line.item) {
+              hintEl.textContent = ''; hintEl.style.color = '';
+              availableEl.textContent = '\u2014'; balanceEl.textContent = '\u2014';
+              balanceEl.classList.remove('text-bad'); qtyEl.classList.remove('is-invalid');
+              qtyEl.removeAttribute('max'); qtyEl.setAttribute('aria-invalid', 'false'); return;
+            }
             const available = num(line.item.Available_Stock);
             const qty = num(qtyEl.value);
-            hintEl.textContent = 'Available ' + fmt(available) + ' ' + line.item.Unit + (qty > available ? ' · exceeds available stock' : '');
+            const balance = available - qty;
+            const over = qty > available;
+            availableEl.textContent = fmt(available);
+            balanceEl.textContent = fmt(balance);
+            balanceEl.classList.toggle('text-bad', over);
+            qtyEl.classList.toggle('is-invalid', over);
+            qtyEl.setAttribute('aria-invalid', over ? 'true' : 'false');
+            qtyEl.setAttribute('max', String(available));
+            hintEl.textContent = (qty > available ? ' · exceeds available stock' : '');
             hintEl.style.color = qty > available ? 'var(--red)' : '';
           }
           line.combo = combo; line.qtyEl = qtyEl; line.updateHint = updateHint; line.wrap = wrap;
           qtyEl.addEventListener('input', updateHint);
           wrap.querySelector('[data-remove]').addEventListener('click', function () {
-            if (lines.length === 1) { combo.clear(); qtyEl.value = ''; line.edpNo = ''; line.item = null; updateHint(); return; }
+            if (lines.length === 1) { combo.clear(); qtyEl.value = ''; line.edpNo = ''; line.item = null; updateHint(); renumberLines(); return; }
             const idx = lines.indexOf(line);
             if (idx !== -1) lines.splice(idx, 1);
             if (wrap.parentNode) wrap.parentNode.removeChild(wrap);
+            renumberLines();
           });
           lines.push(line);
+          renumberLines();
           updateHint();
         }
         $('#issueAddLine').addEventListener('click', function () { addLine(null); });
@@ -2778,6 +3397,12 @@
             const item = payload.items[i];
             if (!item.edpNo) { toast('Item required', 'Choose an item for line ' + (i + 1) + '.', 'warn'); return; }
             if (!(num(item.issuedQty) > 0)) { toast('Quantity required', 'Enter an issued quantity for ' + item.edpNo + '.', 'warn'); return; }
+            const available = num(lines[i] && lines[i].item && lines[i].item.Available_Stock);
+            if (num(item.issuedQty) > available) {
+              toast('Quantity exceeds available stock', item.edpNo + ' has ' + fmt(available) + ' available. Reduce the issue quantity.', 'warn');
+              if (lines[i] && lines[i].qtyEl) lines[i].qtyEl.focus();
+              return;
+            }
           }
           const btn = $('#issueSave');
           btn.disabled = true;
@@ -2804,7 +3429,10 @@
    * Stock balance
    * -------------------------------------------------------------------------- */
 
-  async function renderStockBalance() {
+  async function renderStockBalance(params) {
+    const query = params || {};
+    const allowedConditions = ['Sufficient Stock', 'Low Stock', 'Out of Stock'];
+    const initialCondition = allowedConditions.indexOf(query.condition) === -1 ? '' : query.condition;
     const result = await task(api('getStockBalance'), 'Loading stock balance…');
     const cols = [
       { key: 'EDP_No', label: 'EDP', sortable: true, sortValue: function (r) { return Number(String(r.EDP_No).replace(/\D+/g, '')) || r.EDP_No; }, render: function (r) { return '<strong class="num">' + esc(r.EDP_No) + '</strong>'; } },
@@ -2834,7 +3462,7 @@
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="stockSearch" placeholder="Search EDP, item or category"></div>' +
         '<div class="field"><label>Category</label><select class="select" id="stockCategory">' + optionHtml([{ value: '', label: 'All categories' }].concat(categoryList(result.rows || [])), '') + '</select></div>' +
-        '<div class="field"><label>Condition</label><select class="select" id="stockCondition">' + optionHtml(conditionOptions(), '') + '</select></div>' +
+        '<div class="field"><label>Condition</label><select class="select" id="stockCondition">' + optionHtml(conditionOptions(), initialCondition) + '</select></div>' +
         '<div class="field"><label>Unit</label><select class="select" id="stockUnit">' + optionHtml([{ value: '', label: 'All units' }].concat(uniqueSorted((result.rows || []).map(function (r) { return r.Unit; }))), '') + '</select></div>' +
         '<div class="field"><label>Status</label><select class="select" id="stockActive">' + optionHtml([{ value: '', label: 'All statuses' }, { value: 'true', label: 'Active only' }], '') + '</select></div>' +
       '</div>' +
@@ -2879,6 +3507,7 @@
     $('#exportStockBtn').addEventListener('click', function () { exportCsvFile('SRM_Stock_Balance_' + filenameStamp() + '.csv', cols, currentRows); });
     $('#exportStockExcelBtn').addEventListener('click', function () { exportExcelFile('SRM_Stock_Balance_' + filenameStamp() + '.xls', cols, currentRows); });
     $('#printStockBtn').addEventListener('click', function () { printRows('Stock Balance', currentRows.length + ' items · Opening + received − issued', cols, currentRows); });
+    if (initialCondition) await applyFilters();
   }
 
   /* --------------------------------------------------------------------------
@@ -3533,7 +4162,7 @@
       settingsData = await api('getSettings');
       if (settingsData && settingsData.settings) state.settings = settingsData.settings;
     } catch (ignored) {}
-    const app = settingsData && settingsData.app ? settingsData.app : { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management System', version: '1.0.0', timeZone: 'Asia/Kolkata' };
+    const app = settingsData && settingsData.app ? settingsData.app : { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management', version: '1.0.0', timeZone: 'Asia/Kolkata' };
     const tabs = SETTINGS_TABS.filter(function (t) { return !t.admin || isAdmin(); });
     VIEW.innerHTML = '<div class="page">' +
       '<div class="report-tabs">' + tabs.map(function (t) {
@@ -3858,7 +4487,7 @@
         '<p class="muted mt-16" style="font-size:12.5px;line-height:1.7">A complete inventory and stock management system for a hospital medical store. Stock is transaction-derived: opening stock plus receipts minus issues. Low-stock alerts can carry multiple purchase indents.</p>') +
       panel('Modules', 'Navigation and purpose',
         '<div class="tiny" style="line-height:1.9">' +
-        '<strong>Dashboard</strong> — live inventory KPIs, trends and recent activity<br>' +
+        '<strong>Dashboard</strong> — live inventory status, quick actions and recent activity<br>' +
         '<strong>Item Master</strong> — EDP items, units, opening stock and alert thresholds<br>' +
         '<strong>Purchase Indent</strong> — replenishment requests with factual receipt links<br>' +
         '<strong>Material Received</strong> — supplier invoices and PO-wise receipts<br>' +

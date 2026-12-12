@@ -8,7 +8,7 @@
  */
 
 const APP_NAME = 'SRM MEDICAL STORE';
-const APP_SUBTITLE = 'Inventory & Stock Management System';
+const APP_SUBTITLE = 'Inventory & Stock Management';
 const APP_VERSION = '1.0.0';
 const TIMEZONE = 'Asia/Kolkata';
 const DATE_PATTERN = 'dd-MM-yyyy';

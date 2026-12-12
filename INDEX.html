@@ -5,7 +5,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#0b2340">
-  <title>SRM MEDICAL STORE | Inventory &amp; Stock Management System</title>
+  <title>SRM MEDICAL STORE | Inventory &amp; Stock Management</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
@@ -20,7 +20,7 @@
     <div class="boot-card">
       <div class="brand-mark brand-mark-lg"><i data-lucide="cross"></i></div>
       <div class="boot-brand">SRM MEDICAL STORE</div>
-      <div class="boot-sub">Inventory &amp; Stock Management System</div>
+      <div class="boot-sub">Inventory &amp; Stock Management</div>
       <div class="boot-status" id="bootStatus">Connecting to your Google account&hellip;</div>
       <div class="boot-progress"><span></span></div>
     </div>
@@ -32,8 +32,8 @@
       <div class="sidebar-brand">
         <div class="brand-mark"><i data-lucide="cross"></i></div>
         <div class="brand-copy">
-          <strong>SRM MEDICAL</strong>
-          <span>Inventory &amp; Stock</span>
+          <strong>SRM MEDICAL STORE</strong>
+          <span>Inventory &amp; Stock Management</span>
         </div>
         <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Collapse navigation" title="Collapse navigation">
           <i data-lucide="panel-left-close"></i>
@@ -69,7 +69,7 @@
           </div>
         </div>
         <button class="sidebar-signout" id="signOutHint" type="button" title="Google account controls access">
-          <i data-lucide="shield-check"></i><span>Google secured</span>
+          <i data-lucide="shield-check"></i><span id="signOutText">Google secured</span>
         </button>
       </div>
     </aside>
@@ -84,6 +84,9 @@
           </div>
         </div>
         <div class="topbar-right">
+          <button class="demo-chip" id="demoChip" type="button" title="Local preview data is in use" hidden>
+            <i data-lucide="flask-conical"></i><span>Local demo</span>
+          </button>
           <div class="today-chip"><i data-lucide="calendar-days"></i><span id="todayLabel">&mdash;</span></div>
           <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh current page" title="Refresh current page"><i data-lucide="refresh-cw"></i></button>
           <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"><i data-lucide="moon"></i></button>
