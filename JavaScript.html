@@ -1199,19 +1199,10 @@
 
   function applyRuntimeMode() {
     state.localDemo = isLocalPreview();
-    const chip = $('#demoChip');
     const sign = $('#signOutHint');
-    if (chip) {
-      chip.hidden = !state.localDemo;
-      chip.title = state.localDemo ? 'Local preview data is not saved to Google Sheets' : 'Local preview';
-    }
     if (sign) {
-      sign.title = state.localDemo ? 'Local preview data is not saved to Google Sheets' : 'Google account controls access';
-      sign.innerHTML = '<i data-lucide="' + (state.localDemo ? 'flask-conical' : 'shield-check') + '"></i>' +
-        '<span id="signOutText">' + (state.localDemo ? 'Local demo mode' : 'Google secured') + '</span>';
-      refreshIcons(sign);
+      sign.hidden = state.localDemo;
     }
-    if (chip) refreshIcons(chip);
   }
 
   function renderUser() {
@@ -1247,14 +1238,10 @@
     $('#refreshBtn').addEventListener('click', function () { handleRoute(); });
     $('#signOutHint').addEventListener('click', function () {
       if (state.localDemo) {
-        toast('Local demo mode', 'Preview data stays in your browser. Deploy the Apps Script web app to use Google Sheets storage.', 'warn');
+        toast('Local preview', 'Preview data stays in your browser. Deploy the Apps Script web app to use Google Sheets storage.', 'warn');
         return;
       }
       toast('Google-sign-in secured', 'Access is controlled by the Google account used to open this web app. Manage users in Settings.', 'info');
-    });
-    const demoChip = $('#demoChip');
-    if (demoChip) demoChip.addEventListener('click', function () {
-      toast('Local demo mode', 'This is sample preview data. No changes are written to Google Sheets.', 'warn');
     });
     $('#todayLabel').textContent = todayLabel();
     $('#view').addEventListener('click', function (e) {
@@ -1418,7 +1405,7 @@
     wireShell();
     if (state.localDemo) {
       const bootStatus = $('#bootStatus');
-      if (bootStatus) bootStatus.textContent = 'Loading local demo data…';
+      if (bootStatus) bootStatus.textContent = 'Loading preview data…';
     }
     try {
       const user = await api('getCurrentUser');

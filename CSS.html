@@ -857,16 +857,6 @@ body.nav-collapsed .app-shell .sidebar-brand .brand-mark { width: 34px; height: 
 body.nav-collapsed .app-shell .sidebar-toggle { display: grid; margin: 0; width: 26px; height: 26px; }
 body.nav-collapsed .app-shell .sidebar-foot { padding: 8px 6px 10px; }
 
-.demo-chip {
-  display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto;
-  border: 1px solid rgba(180, 83, 9, .35); background: var(--orange-soft); color: var(--orange);
-  border-radius: 99px; padding: 5px 9px; font-size: 10.5px; font-weight: 800;
-  letter-spacing: .02em; line-height: 1.2;
-}
-.demo-chip svg { width: 13px; height: 13px; }
-.demo-chip:hover { border-color: var(--orange); background: var(--orange-soft); }
-.demo-chip[hidden] { display: none !important; }
-
 .search-box .search-clear {
   position: absolute; right: 5px; top: 50%; transform: translateY(-50%);
   width: 25px; height: 25px; border: 0; border-radius: 6px;
@@ -965,8 +955,6 @@ th.nowrap, td.nowrap { white-space: nowrap; }
 
 @media screen and (max-width: 760px) {
   .filter-bar .search-box { flex-basis: 100%; max-width: none; }
-  .demo-chip { padding: 6px 8px; }
-  .demo-chip span { display: none; }
   .table-wrap { max-height: none; }
   .table-foot { gap: 8px; }
   .table-foot-right { width: 100%; justify-content: space-between; }
@@ -980,7 +968,7 @@ th.nowrap, td.nowrap { white-space: nowrap; }
 }
 
 @media print {
-  .demo-chip, .search-clear, .page-size, .date-btn, .date-native { display: none !important; }
+  .search-clear, .page-size, .date-btn, .date-native { display: none !important; }
   .table-wrap { max-height: none !important; overflow: visible !important; }
   .date-field .date-text {
     border: 0 !important; padding: 0 !important; min-height: 0 !important;
