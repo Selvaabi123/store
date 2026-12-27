@@ -1,11 +1,10 @@
-<script>
 (function () {
   'use strict';
 
   const $ = function (selector, root) { return (root || document).querySelector(selector); };
   const $$ = function (selector, root) { return Array.prototype.slice.call((root || document).querySelectorAll(selector)); };
   const VIEW = document.getElementById('view');
-  const APP_TIME_ZONE = 'Asia/Kolkata';
+  const APP_TIME_ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
 
   const state = {
     user: null,
@@ -22,9 +21,9 @@
     currentReport: null,
     settings: null,
     comboClosers: [],
-    busyDepth: 0,
-    localDemo: false
+    busyDepth: 0
   };
+  let routeVersion = 0;
 
   /* --------------------------------------------------------------------------
    * Formatting and general helpers
@@ -112,9 +111,6 @@
     } catch (e) {}
     return todayInput();
   }
-  function appTodayDisplay() {
-    return inputToDisplay(appTodayKey());
-  }
   function routeWithParams(name, params) {
     const pairs = Object.keys(params || {}).filter(function (key) {
       return params[key] !== undefined && params[key] !== null && params[key] !== '';
@@ -126,14 +122,6 @@
   function textOrDash(value) {
     const text = String(value === null || value === undefined ? '' : value).trim();
     return text || '—';
-  }
-  function uniqueCount(rows, keyFn) {
-    const seen = {};
-    (rows || []).forEach(function (row) {
-      const key = String(keyFn(row) || '').trim();
-      if (key) seen[key] = true;
-    });
-    return Object.keys(seen).length;
   }
   function uid() {
     if (window.crypto && window.crypto.randomUUID) return window.crypto.randomUUID();
@@ -183,262 +171,44 @@
    * Backend API
    * -------------------------------------------------------------------------- */
 
-  function isLocalPreview() {
-    const noRunner = typeof google === 'undefined' || !google.script || !google.script.run;
-    const localOrigin = typeof location !== 'undefined' && /^http:\/\/(127\.0\.0\.1|localhost):/.test(location.origin);
-    return noRunner && localOrigin;
-  }
-
-  function getLocalPreviewResponse(fn, args) {
-    if (!isLocalPreview()) return undefined;
-
-    const items = [
-      { Item_ID: 'ITEM-001', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 120, Total_Received: 300, Total_Issued: 285, Available_Stock: 135, Alert_Qty: 50, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '08-12-2026', Last_Issued_Date: '09-12-2026', Active: true },
-      { Item_ID: 'ITEM-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Opening_Stock: 80, Total_Received: 150, Total_Issued: 210, Available_Stock: 20, Alert_Qty: 30, Stock_Condition: 'Low Stock', Last_Received_Date: '08-12-2026', Last_Issued_Date: '10-12-2026', Active: true },
-      { Item_ID: 'ITEM-003', EDP_No: 'EDP-1003', Item_Name: 'Cetirizine 10mg', Category: 'Tablets', Unit: 'Strip', Opening_Stock: 60, Total_Received: 100, Total_Issued: 160, Available_Stock: 0, Alert_Qty: 25, Stock_Condition: 'Out of Stock', Last_Received_Date: '02-12-2026', Last_Issued_Date: '07-12-2026', Active: true },
-      { Item_ID: 'ITEM-004', EDP_No: 'EDP-1004', Item_Name: 'Insulin Syringe 1ml', Category: 'Surgical', Unit: 'Piece', Opening_Stock: 200, Total_Received: 500, Total_Issued: 220, Available_Stock: 480, Alert_Qty: 100, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '05-12-2026', Last_Issued_Date: '09-12-2026', Active: true },
-      { Item_ID: 'ITEM-005', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Category: 'Fluids', Unit: 'Sachet', Opening_Stock: 90, Total_Received: 180, Total_Issued: 140, Available_Stock: 130, Alert_Qty: 40, Stock_Condition: 'Sufficient Stock', Last_Received_Date: '09-12-2026', Last_Issued_Date: '08-12-2026', Active: true },
-      { Item_ID: 'ITEM-006', EDP_No: 'EDP-1006', Item_Name: 'Disposable Gloves', Category: 'PPE', Unit: 'Box', Opening_Stock: 40, Total_Received: 75, Total_Issued: 95, Available_Stock: 20, Alert_Qty: 20, Stock_Condition: 'Low Stock', Last_Received_Date: '04-12-2026', Last_Issued_Date: '10-12-2026', Active: true }
-    ];
-    const departments = [
-      { Department_ID: 'DEP-001', Department_Name: 'Emergency', Contact_Person: 'Dr. Mehta', Phone: '9876543210', Active: true },
-      { Department_ID: 'DEP-002', Department_Name: 'General Ward', Contact_Person: 'Nurse R. Patel', Phone: '9876501234', Active: true },
-      { Department_ID: 'DEP-003', Department_Name: 'ICU', Contact_Person: 'Dr. Shah', Phone: '9876512345', Active: true },
-      { Department_ID: 'DEP-004', Department_Name: 'Pharmacy', Contact_Person: 'A. Kumar', Phone: '9876523456', Active: true }
-    ];
-    const suppliers = [
-      { Supplier_ID: 'SUP-001', Supplier_Name: 'Medline Pharma', Contact_Person: 'S. Iyer', Phone: '9898989898', Email: 'sales@medline.example', Active: true },
-      { Supplier_ID: 'SUP-002', Supplier_Name: 'City Medicals', Contact_Person: 'R. Das', Phone: '9797979797', Email: 'city@medical.example', Active: true },
-      { Supplier_ID: 'SUP-003', Supplier_Name: 'SurgiCare India', Contact_Person: 'M. Joshi', Phone: '9696969696', Email: 'care@surg.example', Active: true }
-    ];
-    const indents = [
-      { Purchase_Indent_ID: 'PI-001', Purchase_Indent_No: 'PI-2026-001', Purchase_Indent_Date: '05-12-2026', Department_ID: 'DEP-001', Department_Name: 'Emergency', Status: 'Open', Item_Count: 3, Total_Lines: 3, Linked_Receipt_Lines: 0 },
-      { Purchase_Indent_ID: 'PI-002', Purchase_Indent_No: 'PI-2026-002', Purchase_Indent_Date: '08-12-2026', Department_ID: 'DEP-003', Department_Name: 'ICU', Status: 'Part Received', Item_Count: 1, Total_Lines: 1, Linked_Receipt_Lines: 1 }
-    ];
-    const piItems = {
-      'PI-001': [
-        { Purchase_Indent_Item_ID: 'PII-001', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Requested_Qty: 100, Received_Qty: 40 },
-        { Purchase_Indent_Item_ID: 'PII-002', EDP_No: 'EDP-1004', Item_Name: 'Insulin Syringe 1ml', Category: 'Surgical', Unit: 'Piece', Requested_Qty: 20, Received_Qty: 0 },
-        { Purchase_Indent_Item_ID: 'PII-003', EDP_No: 'EDP-1006', Item_Name: 'Disposable Gloves', Category: 'PPE', Unit: 'Box', Requested_Qty: 10, Received_Qty: 0 }
-      ],
-      'PI-002': [
-        { Purchase_Indent_Item_ID: 'PII-004', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Requested_Qty: 100, Received_Qty: 50 }
-      ]
-    };
-    const received = [
-      { Header_ID: 'MR-001', Receipt_ID: 'MR-001', Receipt_Item_ID: 'MRI-001', Material_Received_No: 'MR-2026-001', Invoice_No: 'INV-8841', Supplier_ID: 'SUP-001', Supplier_Name: 'Medline Pharma', Received_Date: '08-12-2026', Purchase_Indent_No: 'PI-2026-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 50, Received_Qty: 50, Unit: 'Strip', Created_By: 'Sami' },
-      { Header_ID: 'MR-002', Receipt_ID: 'MR-002', Receipt_Item_ID: 'MRI-002', Material_Received_No: 'MR-2026-002', Invoice_No: 'INV-8845', Supplier_ID: 'SUP-002', Supplier_Name: 'City Medicals', Received_Date: '09-12-2026', Purchase_Indent_No: '', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Quantity: 60, Received_Qty: 60, Unit: 'Sachet', Created_By: 'Sami' }
-    ];
-    const issues = [
-      { Issue_ID: 'MI-001', Issue_Item_ID: 'MII-001', Material_Issue_No: 'MI-2026-001', Issue_Date: '09-12-2026', Indent_Issue_Date: '09-12-2026', Indent_No: 'MI-2026-001', Department_ID: 'DEP-001', Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Quantity: 40, Unit: 'Strip', Available_Qty_Before: 135, Issued_Qty: 40, Balance_Qty_After: 95, Balance_Stock: 95, Received_By: 'Dr. Mehta', Created_By: 'Sami' },
-      { Issue_ID: 'MI-002', Issue_Item_ID: 'MII-002', Material_Issue_No: 'MI-2026-002', Issue_Date: '10-12-2026', Indent_Issue_Date: '10-12-2026', Indent_No: 'MI-2026-002', Department_ID: 'DEP-003', Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Quantity: 30, Unit: 'Strip', Available_Qty_Before: 50, Issued_Qty: 30, Balance_Qty_After: 20, Balance_Stock: 20, Received_By: 'Nurse R. Patel', Created_By: 'Sami' }
-    ];
-    const mocks = {
-      getCurrentUser: { userId: 'USR-001', name: 'Sami', email: 'demo@srm.local', role: 'Admin', active: true, isAdmin: true, canWrite: true, version: '1.0.0' },
-      getSettings: { settings: { COMPANY_NAME: 'SRM MEDICAL STORE', DEFAULT_PAGE_SIZE: '15', AUTO_EDP_ENABLED: 'true', LOW_STOCK_NOTIFICATIONS: 'true', ALLOW_AUTO_BOOTSTRAP: 'true' }, app: { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management', version: '1.0.0', timeZone: 'Asia/Kolkata' } },
-      getItems: items,
-      getDepartments: departments,
-      getSuppliers: suppliers,
-      getPurchaseIndents: indents,
-      getPODetails: { Header: indents[1], Lines: [{ EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Unit: 'Strip', Ordered_Qty: 50, Received_Qty: 50, Balance_Qty: 0 }] },
-      getMaterialReceivedHistory: received,
-      getMaterialIssueHistory: issues,
-      getStockBalance: { rows: items, summary: { items: 6, sufficient: 3, low: 2, out: 1 } },
-      getDepartmentWiseReport: {
-        summary: [
-          { Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Total_Issued: 40, Indent_Count: 1, First_Issue_Date: '09-12-2026', Last_Issue_Date: '09-12-2026' },
-          { Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Total_Issued: 30, Indent_Count: 1, First_Issue_Date: '10-12-2026', Last_Issue_Date: '10-12-2026' }
-        ],
-        detailed: [
-          { Indent_Issue_Date: '09-12-2026', Indent_No: 'MI-2026-001', Department_Name: 'Emergency', EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Category: 'Tablets', Unit: 'Strip', Issued_Qty: 40, Received_By: 'Dr. Mehta', Remarks: 'Ward stock' },
-          { Indent_Issue_Date: '10-12-2026', Indent_No: 'MI-2026-002', Department_Name: 'ICU', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Issued_Qty: 30, Received_By: 'Nurse R. Patel', Remarks: 'ICU stock' }
-        ]
-      },
-      getPOWiseReceivedReport: [
-        { PO_No: 'PI-2026-002', EDP_No: 'EDP-1002', Item_Name: 'Amoxicillin 250mg', Category: 'Capsules', Unit: 'Strip', Total_Received: 50, Invoice_Count: 1, First_Received_Date: '08-12-2026', Last_Received_Date: '08-12-2026', Suppliers: 'Medline Pharma', Purchase_Indents: 'PI-2026-002' },
-        { PO_No: 'PO-Direct', EDP_No: 'EDP-1005', Item_Name: 'ORS Sachet', Category: 'Fluids', Unit: 'Sachet', Total_Received: 60, Invoice_Count: 1, First_Received_Date: '09-12-2026', Last_Received_Date: '09-12-2026', Suppliers: 'City Medicals', Purchase_Indents: '-' }
-      ],
-      getNextNumbers: { itemEDP: 'EDP-1007', purchaseIndent: 'PI-2026-003', materialReceived: 'MR-2026-003', materialIssue: 'MI-2026-003' },
-      getStockAlerts: { counts: { total: 3, low: 2, out: 1, withPurchaseIndent: 1, withoutPurchaseIndent: 2 }, rows: items.filter(function (i) { return i.Stock_Condition !== 'Sufficient Stock'; }).map(function (i) { i.Has_Purchase_Indent = i.EDP_No === 'EDP-1002'; i.Purchase_Indents = i.Has_Purchase_Indent ? [{ Purchase_Indent_No: 'PI-2026-002' }] : []; return i; }) },
-      getDashboardData: {
-        cards: { totalItems: 6, availableStockItems: 4, lowStockItems: 2, outOfStockItems: 1, lowStockWithoutPurchaseIndent: 2, todayReceivedEntries: 2, todayIssueEntries: 2, totalPurchaseIndents: 2 },
-        charts: {
-          monthly: [{ Month: 'Jul', Received: 180, Issued: 210 }, { Month: 'Aug', Received: 220, Issued: 260 }, { Month: 'Sep', Received: 190, Issued: 240 }, { Month: 'Oct', Received: 280, Issued: 310 }, { Month: 'Nov', Received: 240, Issued: 290 }, { Month: 'Dec', Received: 230, Issued: 345 }],
-          stockDistribution: [{ label: 'Sufficient', value: 3 }, { label: 'Low', value: 2 }, { label: 'Out', value: 1 }],
-          departmentActivity: [{ label: 'Emergency', value: 142 }, { label: 'General Ward', value: 96 }, { label: 'ICU', value: 72 }],
-          mostIssued: [{ label: 'Paracetamol', value: 285 }, { label: 'Amoxicillin', value: 210 }, { label: 'Cetirizine', value: 160 }]
-        },
-        recent: {
-          alerts: [
-            { Item_Name: 'Amoxicillin 250mg', EDP_No: 'EDP-1002', Available_Stock: 20, Unit: 'Strip', Alert_Qty: 30, Stock_Condition: 'Low Stock', Has_Purchase_Indent: true },
-            { Item_Name: 'Cetirizine 10mg', EDP_No: 'EDP-1003', Available_Stock: 0, Unit: 'Strip', Alert_Qty: 25, Stock_Condition: 'Out of Stock', Has_Purchase_Indent: false }
-          ],
-          purchaseIndents: [
-            { Purchase_Indent_No: 'PI-2026-002', Purchase_Indent_Date: '08-12-2026', Created_By: 'Sami' },
-            { Purchase_Indent_No: 'PI-2026-001', Purchase_Indent_Date: '05-12-2026', Created_By: 'Sami' }
-          ],
-          materialReceived: [
-            { Invoice_No: 'INV-8845', PO_No: 'PO-Direct', Supplier_Name: 'City Medicals', Received_Date: '09-12-2026' },
-            { Invoice_No: 'INV-8841', PO_No: 'PI-2026-002', Supplier_Name: 'Medline Pharma', Received_Date: '08-12-2026' }
-          ],
-          materialIssues: [
-            { Indent_No: 'MI-2026-002', Department_Name: 'ICU', Received_By: 'Nurse R. Patel', Indent_Issue_Date: '10-12-2026' },
-            { Indent_No: 'MI-2026-001', Department_Name: 'Emergency', Received_By: 'Dr. Mehta', Indent_Issue_Date: '09-12-2026' }
-          ]
-        }
-      },
-      getUsers: [{ User_ID: 'USR-001', Name: 'Sami', Email: 'demo@srm.local', Role: 'Admin', Active: true }, { User_ID: 'USR-002', Name: 'Store Manager', Email: 'store@srm.local', Role: 'Store User', Active: true }],
-      getAuditLogs: [{ Timestamp: '10-12-2026 20:10', User: 'Sami', Action: 'Issue', Details: 'MI-2026-002' }],
-      getDataQualityReport: { ok: true, issues: [], summary: 'No data quality issues detected in the demo dataset.' },
-      getItemTransactionHistory: { EDP_No: 'EDP-1001', Item_Name: 'Paracetamol 500mg', Unit: 'Strip', Opening_Stock: 120, Opening_Balance: 120, Closing_Balance: 135, Rows: [{ Date: '08-12-2026', Type: 'Material Received', Reference: 'MR-2026-001', Secondary: 'PO-Direct', Party: 'Medline Pharma', Received_Qty: 50, Running_Balance: 170 }, { Date: '09-12-2026', Type: 'Material Issue', Reference: 'MI-2026-001', Party: 'Emergency', Issued_Qty: 35, Running_Balance: 135 }] },
-      initializeDatabase: { ok: true, message: 'Demo database initialized.' },
-      repairDatabase: { ok: true, message: 'Stock balances and alerts rebuilt.' },
-      backupDatabase: { ok: true, message: 'Demo backup created.' },
-      setupDailyBackup: { ok: true, message: 'Demo daily backup scheduled.' }
-    };
-    if (fn === 'getPurchaseIndentDetails') {
-      const key = String(args[0] || '');
-      const header = indents.filter(function (p) { return p.Purchase_Indent_ID === key || p.Purchase_Indent_No === key; })[0];
-      if (!header) return { Items: [] };
-      return Object.assign({}, header, {
-        Items: (piItems[header.Purchase_Indent_ID] || []).map(function (i) {
-          return Object.assign({ Purchase_Indent_ID: header.Purchase_Indent_ID, Purchase_Indent_No: header.Purchase_Indent_No, Purchase_Indent_Date: header.Purchase_Indent_Date }, i);
-        })
-      });
-    }
-    const containsText = function (value, needle) {
-      return String(value === null || value === undefined ? '' : value).toLowerCase().indexOf(String(needle || '').trim().toLowerCase()) !== -1;
-    };
-    const inDateRange = function (value, from, to) {
-      const key = dateToInput(value);
-      const fromKey = dateToInput(from);
-      const toKey = dateToInput(to);
-      if (!key) return false;
-      if (fromKey && key < fromKey) return false;
-      if (toKey && key > toKey) return false;
-      return true;
-    };
-    if (fn === 'getStockBalance') {
-      const f = args[0] || {};
-      let rows = items.slice();
-      if (f.search) rows = rows.filter(function (r) { return containsText(r.EDP_No + ' ' + r.Item_Name + ' ' + r.Category, f.search); });
-      if (f.category) rows = rows.filter(function (r) { return String(r.Category).toLowerCase() === String(f.category).toLowerCase(); });
-      if (f.condition) rows = rows.filter(function (r) { return r.Stock_Condition === f.condition; });
-      if (f.unit) rows = rows.filter(function (r) { return String(r.Unit).toLowerCase() === String(f.unit).toLowerCase(); });
-      if (f.active === true || f.active === 'true') rows = rows.filter(function (r) { return r.Active; });
-      return {
-        rows: rows,
-        summary: {
-          items: rows.length,
-          sufficient: rows.filter(function (r) { return r.Stock_Condition === 'Sufficient Stock'; }).length,
-          low: rows.filter(function (r) { return r.Stock_Condition === 'Low Stock'; }).length,
-          out: rows.filter(function (r) { return r.Stock_Condition === 'Out of Stock'; }).length
-        }
-      };
-    }
-    if (fn === 'getStockAlerts') {
-      const f = args[0] || {};
-      let rows = items.filter(function (i) { return i.Stock_Condition === 'Low Stock' || i.Stock_Condition === 'Out of Stock'; }).map(function (i) {
-        const purchaseIndents = i.EDP_No === 'EDP-1002' ? [{
-          Purchase_Indent_ID: 'PI-002',
-          Purchase_Indent_No: 'PI-2026-002',
-          Purchase_Indent_Date: '08-12-2026',
-          Requested_Qty: 100,
-          Linked_Received_Qty: 50
-        }] : [];
-        return Object.assign({}, i, {
-          Alert_Enabled: true,
-          Has_Purchase_Indent: purchaseIndents.length > 0,
-          Purchase_Indent_Status: purchaseIndents.length ? 'Raised' : 'Purchase Indent Not Raised',
-          Purchase_Indents: purchaseIndents
-        });
-      });
-      if (f.search) rows = rows.filter(function (r) { return containsText(r.EDP_No + ' ' + r.Item_Name + ' ' + r.Category, f.search); });
-      if (f.condition) rows = rows.filter(function (r) { return r.Stock_Condition === f.condition; });
-      if (f.hasPurchaseIndent === true || f.hasPurchaseIndent === 'true') rows = rows.filter(function (r) { return r.Has_Purchase_Indent; });
-      if (f.hasPurchaseIndent === false || f.hasPurchaseIndent === 'false') rows = rows.filter(function (r) { return !r.Has_Purchase_Indent; });
-      rows.sort(function (a, b) {
-        const order = { 'Out of Stock': 0, 'Low Stock': 1 };
-        const oa = order[a.Stock_Condition] === undefined ? 2 : order[a.Stock_Condition];
-        const ob = order[b.Stock_Condition] === undefined ? 2 : order[b.Stock_Condition];
-        return oa !== ob ? oa - ob : a.Available_Stock - b.Available_Stock;
-      });
-      return {
-        rows: rows,
-        counts: {
-          total: rows.length,
-          low: rows.filter(function (r) { return r.Stock_Condition === 'Low Stock'; }).length,
-          out: rows.filter(function (r) { return r.Stock_Condition === 'Out of Stock'; }).length,
-          withPurchaseIndent: rows.filter(function (r) { return r.Has_Purchase_Indent; }).length,
-          withoutPurchaseIndent: rows.filter(function (r) { return !r.Has_Purchase_Indent; }).length
-        }
-      };
-    }
-    if (fn === 'getPurchaseIndents') {
-      const f = args[0] || {};
-      let rows = indents.slice();
-      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Purchase_Indent_Date, f.from, f.to); });
-      if (f.purchaseIndentNo) rows = rows.filter(function (r) { return containsText(r.Purchase_Indent_No, f.purchaseIndentNo); });
-      if (f.search) {
-        rows = rows.filter(function (r) {
-          if (containsText(r.Purchase_Indent_No + ' ' + r.Remarks + ' ' + r.Created_By, f.search)) return true;
-          return (piItems[r.Purchase_Indent_ID] || []).some(function (i) { return containsText(i.EDP_No + ' ' + i.Item_Name, f.search); });
-        });
-      }
-      return rows.sort(function (a, b) { return dateToInput(b.Purchase_Indent_Date).localeCompare(dateToInput(a.Purchase_Indent_Date)); });
-    }
-    if (fn === 'getMaterialReceivedHistory') {
-      const f = args[0] || {};
-      let rows = received.slice();
-      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Received_Date, f.from, f.to); });
-      if (f.supplierId) rows = rows.filter(function (r) { return r.Supplier_Name === (suppliers.filter(function (s) { return s.Supplier_ID === f.supplierId; })[0] || {}).Supplier_Name; });
-      if (f.search) rows = rows.filter(function (r) { return containsText(r.PO_No + ' ' + r.Invoice_No + ' ' + r.Supplier_Name + ' ' + r.EDP_No + ' ' + r.Item_Name, f.search); });
-      return rows.sort(function (a, b) { return dateToInput(b.Received_Date).localeCompare(dateToInput(a.Received_Date)); });
-    }
-    if (fn === 'getMaterialIssueHistory') {
-      const f = args[0] || {};
-      let rows = issues.slice();
-      if (f.from || f.to) rows = rows.filter(function (r) { return inDateRange(r.Indent_Issue_Date || r.Issue_Date, f.from, f.to); });
-      if (f.departmentId) rows = rows.filter(function (r) { return (departments.filter(function (d) { return d.Department_ID === f.departmentId; })[0] || {}).Department_Name === r.Department_Name; });
-      if (f.search) rows = rows.filter(function (r) { return containsText(r.Indent_No + ' ' + r.Department_Name + ' ' + r.EDP_No + ' ' + r.Item_Name + ' ' + r.Received_By, f.search); });
-      return rows.sort(function (a, b) { return dateToInput(b.Indent_Issue_Date || b.Issue_Date).localeCompare(dateToInput(a.Indent_Issue_Date || a.Issue_Date)); });
-    }
-    if (Object.prototype.hasOwnProperty.call(mocks, fn)) return mocks[fn];
-    if (/^(add|update|save|create|import|delete|remove|seed)/.test(fn)) return { ok: true, message: 'Saved successfully in local preview.' };
-    return [];
-  }
-
-  function api(fn) {
-    const args = Array.prototype.slice.call(arguments, 1);
-    return new Promise(function (resolve, reject) {
-      if (typeof google === 'undefined' || !google.script || !google.script.run) {
-        const localResult = getLocalPreviewResponse(fn, args);
-        if (localResult !== undefined) {
-          setTimeout(function () { resolve(localResult); }, 120);
-          return;
-        }
-        reject(new Error('Google Apps Script runtime is unavailable. Open the app from its Apps Script web app URL.'));
-        return;
-      }
-      const runner = google.script.run
-        .withSuccessHandler(function (response) {
-          if (response && response.ok) { resolve(response.data); return; }
-          const err = new Error(response && response.error ? response.error : 'The request could not be completed.');
-          err.code = response && response.code;
-          err.data = response && response.data;
-          reject(err);
-        })
-        .withFailureHandler(function (error) {
-          reject(new Error(error && error.message ? error.message : String(error)));
-        });
-      try {
-        runner[fn].apply(runner, args);
-      } catch (error) {
-        reject(error);
-      }
+  async function apiRequest(path, body) {
+    const response = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: Object.assign(
+        { 'Content-Type': 'application/json' },
+        state.csrfToken ? { 'x-csrf-token': state.csrfToken } : {}
+      ),
+      body: JSON.stringify(body || {})
     });
+    let payload = null;
+    try { payload = await response.json(); } catch (error) { payload = null; }
+    if (!response.ok || !payload || payload.ok === false) {
+      const error = new Error((payload && (payload.error || payload.message)) || 'The request could not be completed.');
+      error.code = payload && payload.code;
+      error.data = payload && payload.data;
+      error.status = response.status;
+      throw error;
+    }
+    return payload;
   }
 
+  async function api(fn) {
+    const args = Array.prototype.slice.call(arguments, 1);
+    const payload = await apiRequest('/api/invoke', { fn: fn, args: args });
+    if (fn === 'getCurrentUser' && payload.data && payload.data.csrfToken) {
+      state.csrfToken = payload.data.csrfToken;
+    }
+    return payload.data;
+  }
+  function latestQuery() {
+    let revision = 0;
+    return async function (fn, filters) {
+      const current = ++revision;
+      const data = await api(fn, filters);
+      return { data: data, current: current === revision };
+    };
+  }
   function setLoading(on, text) {
     const overlay = $('#loadingOverlay');
     if (!overlay) return;
@@ -488,11 +258,22 @@
 
   let activeModalClose = null;
 
+  function keepDialogFocus(event, dialog) {
+    if (event.key !== 'Tab') return;
+    const controls = $$('button:not([disabled]), a[href], input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]', dialog)
+      .filter(function (el) { return el.getClientRects().length && el.tabIndex >= 0; });
+    if (!controls.length) { event.preventDefault(); return; }
+    const first = controls[0], last = controls[controls.length - 1];
+    if (event.shiftKey && document.activeElement === first) { event.preventDefault(); last.focus(); }
+    else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
+  }
+
   function openModal(options) {
     const opts = options || {};
     const root = $('#modalRoot');
     if (!root) return { close: function () {} };
     if (activeModalClose) { try { activeModalClose(); } catch (ignored) {} }
+    const previousFocus = document.activeElement;
     const size = opts.size ? ' ' + opts.size : '';
     root.innerHTML = '<div class="modal-backdrop" data-modal-backdrop>' +
       '<section class="modal' + size + '" role="dialog" aria-modal="true" aria-labelledby="modalTitle">' +
@@ -509,14 +290,17 @@
     const close = function () {
       if (closed) return;
       closed = true;
+      state.comboClosers.forEach(function (combo) { if (modal.contains(combo.el)) combo.close(); });
       root.innerHTML = '';
       document.body.style.overflow = '';
       document.removeEventListener('keydown', keyHandler);
       if (activeModalClose === close) activeModalClose = null;
       if (typeof opts.onClose === 'function') opts.onClose();
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
     };
     function keyHandler(e) {
-      if (e.key === 'Escape' && opts.dismissible !== false) close();
+      if (!confirmResolve) keepDialogFocus(e, modal);
+      if (e.key === 'Escape' && !confirmResolve && opts.dismissible !== false) close();
     }
     activeModalClose = close;
     root.querySelector('.modal-close').addEventListener('click', close);
@@ -529,6 +313,10 @@
     }
     enhanceDynamic(modal);
     refreshIcons(modal);
+    if (!modal.contains(document.activeElement)) {
+      const first = modal.querySelector('input:not([type="hidden"]):not([type="date"]):not([disabled]), select:not([disabled]), textarea:not([disabled])');
+      (first || modal.querySelector('.modal-close')).focus();
+    }
     return { root: root, modal: modal, close: close };
   }
 
@@ -541,6 +329,7 @@
     const opts = options || {};
     const root = $('#confirmRoot');
     if (!root) return Promise.resolve(false);
+    const previousFocus = document.activeElement;
     if (confirmResolve) { confirmResolve(false); confirmResolve = null; }
     root.innerHTML = '<div class="modal-backdrop" style="z-index:1220">' +
       '<section class="modal narrow" role="alertdialog" aria-modal="true" aria-labelledby="confirmTitle">' +
@@ -558,15 +347,20 @@
       document.removeEventListener('keydown', keyHandler);
       const resolve = confirmResolve;
       confirmResolve = null;
+      if (previousFocus && previousFocus.isConnected) previousFocus.focus();
       if (resolve) resolve(value);
     };
-    function keyHandler(e) { if (e.key === 'Escape') done(false); }
+    function keyHandler(e) {
+      keepDialogFocus(e, root.querySelector('.modal'));
+      if (e.key === 'Escape') done(false);
+    }
     document.addEventListener('keydown', keyHandler);
     root.querySelector('.modal-close').addEventListener('click', function () { done(false); });
     root.querySelectorAll('[data-confirm]').forEach(function (btn) {
       btn.addEventListener('click', function () { done(btn.getAttribute('data-confirm') === 'yes'); });
     });
     refreshIcons(root);
+    root.querySelector('[data-confirm="no"]').focus();
     return new Promise(function (resolve) { confirmResolve = resolve; });
   }
 
@@ -591,6 +385,22 @@
       '<div class="combo-menu" role="listbox" hidden></div>';
     const input = wrap.querySelector('.combo-input');
     const menu = wrap.querySelector('.combo-menu');
+    const menuId = 'combo-' + uid();
+    menu.id = menuId;
+    input.setAttribute('aria-controls', menuId);
+    function positionMenu() {
+      if (!wrap.isConnected) { closeMenu(); return; }
+      const rect = wrap.getBoundingClientRect();
+      const below = window.innerHeight - rect.bottom - 8;
+      const above = rect.top - 8;
+      const up = below < 150 && above > below;
+      const left = Math.max(4, rect.left);
+      menu.style.left = left + 'px';
+      menu.style.width = Math.max(0, Math.min(rect.width, window.innerWidth - left - 4)) + 'px';
+      menu.style.maxHeight = Math.max(50, Math.min(240, up ? above : below)) + 'px';
+      menu.style.top = up ? 'auto' : (rect.bottom + 4) + 'px';
+      menu.style.bottom = up ? (window.innerHeight - rect.top + 4) + 'px' : 'auto';
+    }
     const combo = {
       el: wrap,
       getValue: function () { return comboState.value; },
@@ -636,7 +446,12 @@
     function openMenu() {
       if (comboState.disabled) return;
       comboState.open = true;
-      wrap.querySelector('.combo-menu').hidden = false;
+      if (menu.parentNode !== document.body) document.body.appendChild(menu);
+      menu.classList.add('is-portal');
+      menu.hidden = false;
+      positionMenu();
+      window.addEventListener('resize', positionMenu);
+      window.addEventListener('scroll', positionMenu, true);
       input.setAttribute('aria-expanded', 'true');
       renderMenu(input.value === (comboState.selected ? comboState.selected.label : '') ? '' : input.value);
     }
@@ -644,6 +459,11 @@
       comboState.open = false;
       comboState.active = -1;
       menu.hidden = true;
+      window.removeEventListener('resize', positionMenu);
+      window.removeEventListener('scroll', positionMenu, true);
+      if (menu.parentNode !== wrap) wrap.appendChild(menu);
+      menu.classList.remove('is-portal');
+      menu.removeAttribute('style');
       input.setAttribute('aria-expanded', 'false');
     }
     function filtered(term) {
@@ -696,14 +516,16 @@
       if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
         e.preventDefault();
         if (!comboState.open) openMenu();
-        const list = filtered(input.value);
+        const term = comboState.selected && input.value === comboState.selected.label ? '' : input.value;
+        const list = filtered(term);
         if (!list.length) return;
         comboState.active += e.key === 'ArrowDown' ? 1 : -1;
         if (comboState.active >= list.length) comboState.active = 0;
         if (comboState.active < 0) comboState.active = list.length - 1;
-        renderMenu(input.value);
+        renderMenu(term);
       } else if (e.key === 'Enter' && comboState.open) {
-        const list = filtered(input.value);
+        const term = comboState.selected && input.value === comboState.selected.label ? '' : input.value;
+        const list = filtered(term);
         if (comboState.active >= 0 && list[comboState.active]) {
           e.preventDefault();
           choose(list[comboState.active]);
@@ -715,7 +537,6 @@
       }
     });
     input.addEventListener('blur', function () {
-      setTimeout(function () {
         if (!comboState.open) return;
         if (comboState.selected && input.value === comboState.selected.label) { closeMenu(); return; }
         const term = input.value.trim();
@@ -738,7 +559,6 @@
           closeMenu();
           if (typeof opts.onChange === 'function') opts.onChange('', null, null);
         }
-      }, 140);
     });
     if (opts.mount) opts.mount.appendChild(wrap);
     if (opts.options) setOptions(opts.options);
@@ -778,7 +598,9 @@
     }
     idOf(row) {
       if (this.cfg.idOf) return String(this.cfg.idOf(row));
-      return String(row.id || row.EDP_No || row.Purchase_Indent_ID || row.Receipt_ID || '');
+      return String(row.id || row.Receipt_Item_ID || row.Issue_Item_ID || row.Log_ID ||
+        row.Item_ID || row.Department_ID || row.Supplier_ID || row.User_ID ||
+        row.Purchase_Indent_ID || (row.PO_No && row.EDP_No ? row.PO_No + '|' + row.EDP_No : '') || row.EDP_No || '');
     }
     setRows(rows) {
       this.rows = rows || [];
@@ -788,6 +610,7 @@
     sortValue(row, col) {
       if (col.sortValue) return col.sortValue(row);
       const v = row[col.key];
+      if (typeof v === 'string' && /date/i.test(col.key) && /^(?:\d{2}-\d{2}-\d{4}|\d{4}-\d{2}-\d{2})$/.test(v)) return dateSortValue(v);
       return v === null || v === undefined ? '' : v;
     }
     sortedRows() {
@@ -820,7 +643,8 @@
         if (col.thClass) classes.push(col.thClass);
         const arrow = col.sortable && this.sortKey === col.key ? '<span class="sort-ind" aria-hidden="true">' + icon(this.sortDir === 1 ? 'arrow-up' : 'arrow-down') + '</span>' : '';
         const ariaSort = col.sortable ? ' aria-sort="' + (this.sortKey === col.key ? (this.sortDir === 1 ? 'ascending' : 'descending') : 'none') + '"' : '';
-        return '<th scope="col" class="' + classes.join(' ') + '"' + (col.sortable ? ' data-sort="' + escAttr(col.key) + '"' : '') + ariaSort + '>' + esc(col.label) + arrow + '</th>';
+        const label = col.sortable ? '<button class="sort-button" type="button" data-sort="' + escAttr(col.key) + '">' + esc(col.label) + arrow + '</button>' : esc(col.label);
+        return '<th scope="col" class="' + classes.join(' ') + '"' + ariaSort + '>' + label + '</th>';
       }, this).join('');
       const body = pageRows.length ? pageRows.map(function (row) {
         const id = this.idOf(row);
@@ -858,6 +682,7 @@
         '<div class="table-foot-right"><div class="pagination">' + pageButtons + '</div>' + sizeHtml + '</div></div></div>';
       this._pageRows = pageRows;
       refreshIcons(this.el);
+      enhanceTableScrolling(this.el);
     }
     pageButtons(pages) {
       const self = this;
@@ -898,6 +723,8 @@
         else { this.sortKey = key; this.sortDir = 1; }
         this.page = 1;
         this.render();
+        const next = Array.prototype.find.call(this.el.querySelectorAll('[data-sort]'), function (el) { return el.getAttribute('data-sort') === key; });
+        if (next) next.focus();
         return;
       }
       const actBtn = e.target.closest('[data-act]');
@@ -996,15 +823,23 @@
         native.value = value || '';
         text.value = value ? inputToDisplay(value) : '';
         text.classList.remove('is-invalid');
+        text.removeAttribute('aria-invalid');
+        text.title = '';
       }
       function commitText() {
         if (!text.value.trim()) {
-          if (input.value) { setDate(''); dispatchChange(); }
+          const changed = !!input.value;
+          setDate('');
+          if (changed) dispatchChange();
           return;
         }
         const next = parseDisplayDate(text.value);
         if (!next) {
+          input.value = '';
+          native.value = '';
           text.classList.add('is-invalid');
+          text.setAttribute('aria-invalid', 'true');
+          text.title = 'Enter a valid date in DD-MM-YYYY format.';
           return;
         }
         const changed = next !== input.value;
@@ -1024,15 +859,13 @@
           input.value = next;
           native.value = next;
           text.classList.remove('is-invalid');
+          text.removeAttribute('aria-invalid');
+          text.title = '';
           if (changed) dispatchChange();
         }
       });
       text.addEventListener('blur', function () {
         commitText();
-        if (text.classList.contains('is-invalid')) {
-          text.value = input.value ? inputToDisplay(input.value) : '';
-          text.classList.remove('is-invalid');
-        }
       });
       text.addEventListener('keydown', function (e) {
         if (e.key === 'Enter') { e.preventDefault(); commitText(); }
@@ -1051,9 +884,44 @@
     });
   }
 
+  function enhanceTableScrolling(root) {
+    const wrappers = $$('.table-wrap, .dash-table-wrap, .issue-table-wrap, .mr-table-wrap', root || document);
+    requestAnimationFrame(function () {
+      wrappers.forEach(function (wrap) {
+        if (!wrap.isConnected) return;
+        const overflow = wrap.scrollWidth > wrap.clientWidth + 1;
+        let hint = wrap.nextElementSibling;
+        if (!hint || !hint.classList.contains('table-scroll-hint')) hint = null;
+        if (overflow) {
+          wrap.tabIndex = 0;
+          wrap.setAttribute('aria-label', 'Scrollable table');
+          if (!hint) {
+            hint = document.createElement('div');
+            hint.className = 'table-scroll-hint';
+            hint.textContent = 'Scroll horizontally to see more columns.';
+            wrap.insertAdjacentElement('afterend', hint);
+          }
+        } else {
+          wrap.removeAttribute('tabindex');
+          wrap.removeAttribute('aria-label');
+          if (hint) hint.remove();
+        }
+      });
+    });
+  }
+  window.addEventListener('resize', debounce(function () { enhanceTableScrolling(document); }, 150));
+
   function enhanceDynamic(root) {
     enhanceSearchBoxes(root);
     enhanceDateInputs(root);
+    enhanceTableScrolling(root);
+    $$('.field', root || document).forEach(function (field) {
+      const label = field.querySelector('label');
+      const control = field.querySelector('.date-text, .combo-input, input:not([type="hidden"]):not([type="date"]), select, textarea');
+      if (!label || !control || label.contains(control)) return;
+      if (!control.id) control.id = 'field-' + uid();
+      label.htmlFor = control.id;
+    });
   }
 
   function miniTable(columns, rows, emptyText) {
@@ -1105,7 +973,7 @@
   }
   function exportExcelFile(filename, columns, rows) {
     const cols = columns.filter(function (c) { return c.export !== false && c.label; });
-    const html = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>body{font-family:Arial,sans-serif;font-size:11px}table{border-collapse:collapse}th,td{border:1px solid #c8d2dc;padding:5px 7px;text-align:left}th{background:#0b2340;color:#fff}</style></head><body>' +
+    const html = '<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta charset="UTF-8"><style>body{font-family:Noto Sans,Arial,sans-serif;font-size:11px}table{border-collapse:collapse}th,td{border:1px solid #E5E5E5;padding:6px 8px;text-align:left}th{background:#DC0000;color:#fff;font-weight:600}</style></head><body>' +
       '<table><thead><tr>' + cols.map(function (c) { return '<th>' + esc(c.label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
       rows.map(function (row) {
         return '<tr>' + cols.map(function (c) { return '<td>' + esc(plainValue(row, c)) + '</td>'; }).join('') + '</tr>';
@@ -1118,7 +986,7 @@
     if (!w) { toast('Pop-up blocked', 'Allow pop-ups for this site to print or save as PDF.', 'warn'); return; }
     const styles = '<style>' +
       '@page{size:A4 landscape;margin:10mm}*{box-sizing:border-box}body{font-family:Arial,Helvetica,sans-serif;color:#111;font-size:10.5px;margin:0}' +
-      '.print-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #0b2340;padding-bottom:8px;margin-bottom:12px}' +
+      '.print-header{display:flex;justify-content:space-between;align-items:flex-start;border-bottom:2px solid #dc2626;padding-bottom:10px;margin-bottom:14px}' +
       '.print-header h1{font-size:16px;margin:0;letter-spacing:.02em}.print-header p{margin:2px 0 0;color:#555;font-size:9.5px}' +
       '.print-header .right{text-align:right;font-size:9.5px;color:#555}.print-meta{display:flex;gap:16px;flex-wrap:wrap;margin:8px 0;font-size:9.5px;color:#444}' +
       'table{width:100%;border-collapse:collapse;margin-top:6px}th,td{border:1px solid #c9d2da;padding:4px 5px;text-align:left;vertical-align:top}th{background:#eef2f5;font-size:9px;text-transform:uppercase;letter-spacing:.03em}td{font-size:9.5px}' +
@@ -1176,6 +1044,8 @@
     if (!btn) return;
     btn.innerHTML = '<i data-lucide="' + (theme === 'dark' ? 'sun' : 'moon') + '"></i>';
     btn.setAttribute('title', theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode');
+    btn.classList.toggle('tone-warn', theme === 'light');
+    btn.classList.toggle('tone-bad', theme === 'dark');
     refreshIcons(btn);
   }
   function toggleTheme() {
@@ -1197,14 +1067,7 @@
     refreshIcons(btn);
   }
 
-  function applyRuntimeMode() {
-    state.localDemo = isLocalPreview();
-    const sign = $('#signOutHint');
-    if (sign) {
-      sign.hidden = state.localDemo;
-    }
-  }
-
+  function applyRuntimeMode() {}
   function renderUser() {
     const user = state.user;
     if (!user) return;
@@ -1219,6 +1082,13 @@
   }
 
   function wireShell() {
+    const skipLink = document.querySelector('.skip-link');
+    if (skipLink) skipLink.addEventListener('click', function (event) {
+      event.preventDefault();
+      const auth = $('#authOverlay');
+      const target = auth && !auth.hidden ? $('#authContent') : $('#view');
+      if (target) target.focus();
+    });
     $$('.nav-item').forEach(function (item) {
       const label = item.querySelector('span:not(.nav-badge)');
       if (label) item.setAttribute('data-tooltip', label.textContent.trim());
@@ -1236,12 +1106,9 @@
     });
     $('#themeBtn').addEventListener('click', toggleTheme);
     $('#refreshBtn').addEventListener('click', function () { handleRoute(); });
-    $('#signOutHint').addEventListener('click', function () {
-      if (state.localDemo) {
-        toast('Local preview', 'Preview data stays in your browser. Deploy the Apps Script web app to use Google Sheets storage.', 'warn');
-        return;
-      }
-      toast('Google-sign-in secured', 'Access is controlled by the Google account used to open this web app. Manage users in Settings.', 'info');
+    $('#signOutHint').addEventListener('click', async function () {
+      try { await apiRequest('/api/auth/logout', {}); } catch (error) {}
+      location.reload();
     });
     $('#todayLabel').textContent = todayLabel();
     $('#view').addEventListener('click', function (e) {
@@ -1289,6 +1156,7 @@
   }
 
   async function handleRoute() {
+    const version = ++routeVersion;
     const parsed = parseRoute();
     state.route = parsed.name;
     closeModal();
@@ -1301,10 +1169,11 @@
     try {
       const renderer = ROUTES[parsed.name] || ROUTES.dashboard;
       await renderer(parsed.params || {});
+      if (version !== routeVersion) return;
       enhanceDynamic(VIEW);
       refreshIcons(VIEW);
     } catch (error) {
-      renderErrorPage(error);
+      if (version === routeVersion) renderErrorPage(error);
     }
   }
 
@@ -1343,11 +1212,11 @@
     const actions = document.createElement('div');
     actions.className = 'boot-actions';
     actions.innerHTML = '<button class="btn btn-primary" type="button" id="bootRetry">Retry</button>' +
-      '<button class="btn" type="button" id="bootInfo">Deployment help</button>';
+      '<button class="btn" type="button" id="bootInfo">Local server help</button>';
     card.appendChild(actions);
     actions.querySelector('#bootRetry').addEventListener('click', function () { location.reload(); });
     actions.querySelector('#bootInfo').addEventListener('click', function () {
-      alert('SRM MEDICAL STORE\n\n1. Deploy the Apps Script project as a web app.\n2. Execute as: User accessing the web app.\n3. Access: Anyone (or restricted to your Google Workspace domain).\n4. Sign in with a Google account registered in the Users sheet.\n\nIf this is the first run, open the app with the deployment owner account so the first Administrator can be created, then review Settings > Users.');
+      alert('Start the local server with npm start, then open its loopback address. On first launch, create an administrator account. Administrators can manage local accounts in Settings > Users.');
     });
   }
 
@@ -1392,41 +1261,187 @@
         const badge = $('#alertNavBadge');
         if (badge) {
           badge.textContent = String(count);
-          badge.hidden = count <= 0;
+          badge.hidden = count <= 0 || currentSettings().LOW_STOCK_NOTIFICATIONS === 'false';
         }
       } catch (e) {}
     }, 350);
   }
 
+  let authResolver = null;
+
+  function clearAuthError(id) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = ''; el.hidden = true; }
+  }
+
+  function showAuthError(id, message) {
+    const el = document.getElementById(id);
+    if (el) { el.textContent = message || 'Something went wrong.'; el.hidden = false; }
+  }
+
+  function showAuth(needsSetup) {
+    const overlay = document.getElementById('authOverlay');
+    const setupPanel = document.getElementById('authSetupPanel');
+    const loginPanel = document.getElementById('authLoginPanel');
+    const setupForm = document.getElementById('setupForm');
+    const loginForm = document.getElementById('loginForm');
+    if (!overlay || !setupPanel || !loginPanel || !setupForm || !loginForm) {
+      return Promise.reject(new Error('Authentication UI is unavailable.'));
+    }
+    setupPanel.hidden = !needsSetup;
+    loginPanel.hidden = !!needsSetup;
+    overlay.hidden = false;
+    clearAuthError('setupError');
+    clearAuthError('loginError');
+
+    if (setupForm.dataset.bound !== '1') {
+      setupForm.dataset.bound = '1';
+      setupForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        clearAuthError('setupError');
+        const name = String(document.getElementById('setupName').value || '').trim();
+        const email = String(document.getElementById('setupEmail').value || '').trim();
+        const password = String(document.getElementById('setupPassword').value || '');
+        if (!name || !email || !password) { showAuthError('setupError', 'Name, email and password are required.'); return; }
+        if (password.length < 10 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) { showAuthError('setupError', 'Use at least 10 characters, including a letter and a number.'); return; }
+        const button = document.getElementById('setupSubmitBtn');
+        button.disabled = true;
+        button.textContent = 'Creating account…';
+        try {
+          const payload = await apiRequest('/api/auth/setup', { name: name, email: email, password: password });
+          const data = payload.data || {};
+          state.user = data.user || null;
+          state.csrfToken = data.csrfToken || '';
+          renderUser();
+          overlay.hidden = true;
+          setupForm.reset();
+          if (authResolver) { const resolve = authResolver; authResolver = null; resolve(state.user); }
+        } catch (error) {
+          showAuthError('setupError', error && error.message ? error.message : 'Could not create admin account.');
+        } finally {
+          button.disabled = false;
+          button.textContent = 'Create admin account';
+        }
+      });
+    }
+
+    if (loginForm.dataset.bound !== '1') {
+      loginForm.dataset.bound = '1';
+      const passwordInput = document.getElementById('loginPassword');
+      const passwordToggle = document.getElementById('toggleLoginPassword');
+      const forgotButton = document.getElementById('forgotLogin');
+      const forgotHelp = document.getElementById('forgotLoginHelp');
+      const emailInput = document.getElementById('loginEmail');
+      const rememberEmail = document.getElementById('rememberLogin');
+      try {
+        const savedEmail = localStorage.getItem('stockInventoryRememberedEmail');
+        if (savedEmail && emailInput && rememberEmail) {
+          emailInput.value = savedEmail;
+          rememberEmail.checked = true;
+        }
+      } catch (error) { /* Storage may be unavailable. */ }
+      if (rememberEmail) rememberEmail.addEventListener('change', function () {
+        if (!rememberEmail.checked) {
+          try { localStorage.removeItem('stockInventoryRememberedEmail'); } catch (error) {}
+        }
+      });
+      if (passwordToggle && passwordInput) passwordToggle.addEventListener('click', function () {
+        const visible = passwordInput.type === 'password';
+        passwordInput.type = visible ? 'text' : 'password';
+        passwordToggle.setAttribute('aria-pressed', String(visible));
+        passwordToggle.setAttribute('aria-label', visible ? 'Hide password' : 'Show password');
+        passwordToggle.innerHTML = icon(visible ? 'eye-off' : 'eye');
+        refreshIcons();
+      });
+      if (forgotButton && forgotHelp) {
+        forgotButton.setAttribute('aria-expanded', 'false');
+        forgotButton.setAttribute('aria-controls', 'forgotLoginHelp');
+        forgotButton.addEventListener('click', function () {
+          forgotHelp.hidden = !forgotHelp.hidden;
+          forgotButton.setAttribute('aria-expanded', String(!forgotHelp.hidden));
+        });
+      }
+      loginForm.addEventListener('submit', async function (event) {
+        event.preventDefault();
+        clearAuthError('loginError');
+        const email = String(document.getElementById('loginEmail').value || '').trim();
+        const password = String(document.getElementById('loginPassword').value || '');
+        if (!email || !password) { showAuthError('loginError', 'Email and password are required.'); return; }
+        const button = document.getElementById('loginSubmitBtn');
+        button.disabled = true;
+        button.textContent = 'Signing in…';
+        try {
+          const payload = await apiRequest('/api/auth/login', { email: email, password: password });
+          try {
+            if (rememberEmail && rememberEmail.checked) localStorage.setItem('stockInventoryRememberedEmail', email);
+            else localStorage.removeItem('stockInventoryRememberedEmail');
+          } catch (error) { /* Storage may be unavailable. */ }
+          const data = payload.data || {};
+          state.user = data.user || null;
+          state.csrfToken = data.csrfToken || '';
+          renderUser();
+          overlay.hidden = true;
+          loginForm.reset();
+          if (passwordInput) passwordInput.type = 'password';
+          if (passwordToggle) {
+            passwordToggle.setAttribute('aria-pressed', 'false');
+            passwordToggle.setAttribute('aria-label', 'Show password');
+            passwordToggle.innerHTML = icon('eye');
+            refreshIcons();
+          }
+          if (forgotHelp) forgotHelp.hidden = true;
+          if (forgotButton) forgotButton.setAttribute('aria-expanded', 'false');
+          if (authResolver) { const resolve = authResolver; authResolver = null; resolve(state.user); }
+        } catch (error) {
+          showAuthError('loginError', error && error.message ? error.message : 'Could not sign in.');
+        } finally {
+          button.disabled = false;
+          button.textContent = 'Sign in';
+        }
+      });
+    }
+
+    const focusTarget = needsSetup ? document.getElementById('setupName') : document.getElementById('loginEmail');
+    if (focusTarget) focusTarget.focus();
+    return new Promise(function (resolve) { authResolver = resolve; });
+  }
+
+  async function bootAuthenticated() {
+    renderUser();
+    try {
+      const settingsData = await api('getSettings');
+      state.settings = settingsData && settingsData.settings ? settingsData.settings : null;
+    } catch (ignored) {}
+    await refreshMasterData();
+    const bootOverlay = $('#bootOverlay');
+    if (bootOverlay && bootOverlay.parentNode) bootOverlay.parentNode.removeChild(bootOverlay);
+    else if (bootOverlay) bootOverlay.style.display = 'none';
+    const shell = $('#appShell');
+    if (shell) shell.hidden = false;
+    if (!location.hash) location.hash = '#/dashboard';
+    window.addEventListener('hashchange', handleRoute);
+    await handleRoute();
+    updateAlertBadge();
+  }
+
   async function init() {
     applyStoredTheme();
-    state.localDemo = isLocalPreview();
     applyRuntimeMode();
     wireShell();
-    if (state.localDemo) {
-      const bootStatus = $('#bootStatus');
-      if (bootStatus) bootStatus.textContent = 'Loading preview data…';
-    }
     try {
       const user = await api('getCurrentUser');
-      state.user = user;
-      renderUser();
-      try {
-        const settingsData = await api('getSettings');
-        state.settings = settingsData && settingsData.settings ? settingsData.settings : null;
-      } catch (ignored) {}
-      await refreshMasterData();
-      $('#bootOverlay').remove();
-      $('#appShell').hidden = false;
-      if (!location.hash) location.hash = '#/dashboard';
-      window.addEventListener('hashchange', handleRoute);
-      await handleRoute();
-      updateAlertBadge();
+      if (user && (user.needsSetup || user.needsAuth)) {
+        const bootOverlay = $('#bootOverlay');
+        if (bootOverlay) bootOverlay.style.display = 'none';
+        await showAuth(!!user.needsSetup);
+      } else {
+        state.user = user;
+      }
+      await bootAuthenticated();
     } catch (error) {
       showBootError(error);
     }
   }
-
   /* --------------------------------------------------------------------------
    * Chart helpers
    * -------------------------------------------------------------------------- */
@@ -1456,13 +1471,13 @@
       maintainAspectRatio: false,
       animation: reduce ? false : { duration: 420 },
       plugins: {
-        legend: { labels: { color: theme.muted, font: { family: 'Manrope', size: 10.5, weight: '600' }, boxWidth: 10, boxHeight: 10, usePointStyle: true } },
+        legend: { labels: { color: theme.muted, font: { family: 'Noto Sans', size: 10.5, weight: '600' }, boxWidth: 10, boxHeight: 10, usePointStyle: true } },
         tooltip: {
-          backgroundColor: theme.surface === '#ffffff' ? '#0b2340' : '#e8f0f6',
-          titleColor: theme.surface === '#ffffff' ? '#fff' : '#0b2340',
+          backgroundColor: theme.surface === '#ffffff' ? '#1f2937' : '#f3f4f6',
+          titleColor: theme.surface === '#ffffff' ? '#fff' : '#111827',
           bodyColor: theme.surface === '#ffffff' ? '#dbe9f2' : '#18354f',
           borderColor: theme.line, borderWidth: 1, padding: 9, cornerRadius: 8,
-          titleFont: { family: 'Manrope', size: 11, weight: '700' },
+          titleFont: { family: 'Noto Sans', size: 11, weight: '700' },
           bodyFont: { family: 'IBM Plex Mono', size: 10.5 }
         }
       },
@@ -1503,7 +1518,8 @@
     return false;
   }
   function field(labelText, controlHtml, hintHtml) {
-    return '<div class="field"><label>' + esc(labelText) + '</label>' + controlHtml +
+    const id = String(controlHtml || '').match(/<(?:input|select|textarea)\b[^>]*\bid="([^"]+)"/);
+    return '<div class="field"><label' + (id ? ' for="' + escAttr(id[1]) + '"' : '') + '>' + esc(labelText) + '</label>' + controlHtml +
       (hintHtml ? '<div class="field-hint">' + hintHtml + '</div>' : '') + '</div>';
   }
   function panel(title, subtitle, bodyHtml, actionsHtml) {
@@ -1623,17 +1639,17 @@
    * -------------------------------------------------------------------------- */
 
   function statCard(label, value, iconName, tone, foot, go) {
-    return '<button type="button" class="stat-card tone-' + escAttr(tone || 'navy') + '"' + (go ? ' data-go="' + escAttr(go) + '"' : '') + '>' +
-      '<div class="stat-top"><div><div class="stat-label">' + esc(label) + '</div><div class="stat-value">' + esc(value) + '</div></div>' +
-      '<div class="stat-icon">' + icon(iconName || 'box') + '</div></div>' +
-      (foot ? '<div class="stat-foot">' + icon('info') + '<span>' + esc(foot) + '</span></div>' : '') + '</button>';
+    return '<button type="button" class="stat-card tone-' + escAttr(tone || 'navy') + '"' + (go ? ' data-go="' + escAttr(go) + '"' : '') + ' aria-label="' + escAttr(label + '. Open related page.') + '">' +
+      '<div class="stat-top"><span class="stat-label">' + esc(label) + '</span><span class="stat-icon">' + icon(iconName || 'box') + '</span></div>' +
+      '<div class="stat-value">' + esc(value) + '</div>' +
+      (foot ? '<div class="stat-foot"><span>' + esc(foot) + '</span>' + icon('arrow-right') + '</div>' : '') + '</button>';
   }
   function quickActionCard(id, label, caption, iconName, tone, disabled) {
-    return '<button class="quick-action tone-' + escAttr(tone || 'navy') + '" type="button" id="' + escAttr(id) + '"' +
+    return '<button class="quick-card tone-' + escAttr(tone || 'navy') + '" type="button" id="' + escAttr(id) + '"' +
       (disabled ? ' disabled aria-disabled="true" title="Write access required"' : '') + '>' +
-      '<span class="quick-icon">' + icon(iconName || 'box') + '</span>' +
+      '<span class="quick-icon tone-' + escAttr(tone || 'navy') + '">' + icon(iconName || 'box') + '</span>' +
       '<span class="quick-copy"><strong>' + esc(label) + '</strong><span>' + esc(caption) + '</span></span>' +
-      icon('arrow-right', 'quick-arrow') + '</button>';
+      '</button>';
   }
   function activityCard(href, label, value, iconName, tone, foot) {
     return '<a class="activity-card tone-' + escAttr(tone || 'navy') + '" href="' + escAttr(href) + '">' +
@@ -1725,27 +1741,16 @@
         '</tr>';
       }).join('') + '</tbody></table></div>';
   }
-  function sortDashboardRows(rows, dateKey) {
-    return (rows || []).slice().sort(function (a, b) {
-      return dateSortValue(b[dateKey]) - dateSortValue(a[dateKey]);
-    });
-  }
-
   async function renderDashboard() {
+    const version = routeVersion;
     const todayKey = appTodayKey();
-    const todayDisplay = appTodayDisplay();
-    const results = await task(Promise.all([
-      api('getStockBalance', {}),
-      api('getStockAlerts', {}),
-      api('getPurchaseIndents', {}),
-      api('getMaterialReceivedHistory', {}),
-      api('getMaterialIssueHistory', {})
-    ]), 'Loading dashboard…');
-    const stock = results[0] || {};
-    const alertData = results[1] || {};
-    const piRows = Array.isArray(results[2]) ? results[2] : [];
-    const receivedRows = Array.isArray(results[3]) ? results[3] : [];
-    const issueRows = Array.isArray(results[4]) ? results[4] : [];
+    const data = await task(api('getDashboardData', { todayKey: todayKey }), 'Loading dashboard…');
+    if (version !== routeVersion) return;
+    if (location.hash.split('?')[0] !== '#/dashboard') return;
+    const stock = data && data.stock || {};
+    const alertData = data && data.alertData || {};
+    const dashboardToday = data && data.today || {};
+    const transactions = data && data.recentTransactions || {};
     const summary = stock.summary || {};
     const stockRows = Array.isArray(stock.rows) ? stock.rows : [];
     const totalItems = num(summary.items !== undefined ? summary.items : stockRows.length);
@@ -1753,21 +1758,18 @@
     const outItems = num(summary.out);
     const sufficientItems = num(summary.sufficient !== undefined ? summary.sufficient : Math.max(0, totalItems - lowItems - outItems));
     const alertRows = Array.isArray(alertData.rows) ? alertData.rows : [];
-    const attentionRows = alertRows.map(function (row, index) {
+    const attentionRows = alertRows.slice().sort(function (a, b) {
+      const order = { 'Out of Stock': 0, 'Low Stock': 1 };
+      const ao = order[a.Stock_Condition] === undefined ? 2 : order[a.Stock_Condition];
+      const bo = order[b.Stock_Condition] === undefined ? 2 : order[b.Stock_Condition];
+      return ao !== bo ? ao - bo : num(a.Available_Stock) - num(b.Available_Stock);
+    }).map(function (row, index) {
       return Object.assign({}, row, { _srNo: index + 1 });
     });
-    const receivedToday = receivedRows.filter(function (r) { return dateToInput(r.Received_Date) === todayKey; });
-    const issueToday = issueRows.filter(function (r) { return dateToInput(r.Indent_Issue_Date) === todayKey; });
-    const piToday = piRows.filter(function (r) { return dateToInput(r.Purchase_Indent_Date) === todayKey; });
-    const receivedTodayCount = uniqueCount(receivedToday, function (r) {
-      return r.Receipt_ID || [r.PO_No, r.Invoice_No, r.Received_Date].join('|');
-    });
-    const issueTodayCount = uniqueCount(issueToday, function (r) {
-      return r.Issue_ID || [r.Indent_No, r.Indent_Issue_Date].join('|');
-    });
-    const recentReceived = sortDashboardRows(receivedRows, 'Received_Date').slice(0, 5);
-    const recentIssues = sortDashboardRows(issueRows, 'Indent_Issue_Date').slice(0, 5);
-    const userName = (state.user && (state.user.name || state.user.email)) || 'Store team';
+    const receivedTodayCount = num(dashboardToday.receivedEntries);
+    const issueTodayCount = num(dashboardToday.issueEntries);
+    const recentReceived = Array.isArray(transactions.received) ? transactions.received : [];
+    const recentIssues = Array.isArray(transactions.issues) ? transactions.issues : [];
     const canAct = canWrite();
     const receivedTodayRoute = routeWithParams('material-received', { from: todayKey, to: todayKey });
     const issueTodayRoute = routeWithParams('material-issue', { from: todayKey, to: todayKey });
@@ -1776,19 +1778,8 @@
     VIEW.innerHTML = '<div class="page dashboard-page">' +
       '<section class="dash-welcome" aria-labelledby="dashWelcomeTitle">' +
         '<div class="dash-welcome-copy">' +
-          '<span class="dash-eyebrow">' + icon('layout-dashboard') + 'SRM MEDICAL STORE</span>' +
-          '<h1 id="dashWelcomeTitle">Welcome back, ' + esc(userName) + '</h1>' +
-          '<p>Your stock position and store activity at a glance.</p>' +
-        '</div>' +
-        '<div class="dash-date-card"><span>Today</span><strong>' + esc(todayDisplay) + '</strong><span class="tiny muted">Asia/Kolkata</span></div>' +
-      '</section>' +
-      '<section class="dash-section" aria-labelledby="dashQuickTitle">' +
-        '<div class="dash-section-head"><div><h2 id="dashQuickTitle">Quick Actions</h2><p>Record a transaction or check stock without searching the menu.</p></div></div>' +
-        '<div class="quick-grid">' +
-          quickActionCard('dashQuickReceived', 'Material Received', 'Record stock arriving in the store', 'truck', 'good', !canAct) +
-          quickActionCard('dashQuickIssue', 'Material Issue', 'Issue stock to a department', 'package-minus', 'warn', !canAct) +
-          quickActionCard('dashQuickIndent', 'Purchase Indent', 'Raise a replenishment request', 'clipboard-list', 'navy', !canAct) +
-          quickActionCard('dashQuickStock', 'Check Stock', 'Review current stock and conditions', 'layers', 'teal', false) +
+          '<h2 id="dashWelcomeTitle">Inventory overview</h2>' +
+          '<p>Live stock position and today’s movement.</p>' +
         '</div>' +
       '</section>' +
       '<section class="dash-section" aria-labelledby="dashStockTitle">' +
@@ -1801,25 +1792,34 @@
           statCard('Out of Stock', fmt(outItems), 'package-x', 'bad', 'Zero available quantity', routeWithParams('stock-balance', { condition: 'Out of Stock' })) +
         '</div>' +
       '</section>' +
+      '<section class="dash-section" aria-labelledby="dashQuickTitle">' +
+        '<div class="dash-section-head"><div><h2 id="dashQuickTitle">Quick Actions</h2><p>Record receipts, issues and indents, or check stock.</p></div></div>' +
+        '<div class="quick-grid">' +
+          quickActionCard('dashQuickReceived', 'Material Received', 'Record stock arriving in the store', 'truck', 'good', !canAct) +
+          quickActionCard('dashQuickIssue', 'Material Issue', 'Issue stock to a department', 'package-minus', 'warn', !canAct) +
+          quickActionCard('dashQuickIndent', 'Purchase Indent', 'Raise a replenishment request', 'clipboard-list', 'navy', !canAct) +
+          quickActionCard('dashQuickStock', 'Check Stock', 'Review current stock and conditions', 'layers', 'teal', false) +
+        '</div>' +
+      '</section>' +
       '<section class="dash-section" aria-labelledby="dashAttentionTitle">' +
-        '<div class="panel dash-panel">' +
+        '<div class="panel dash-panel attention-panel">' +
           '<div class="panel-head dash-panel-head"><div><h3 id="dashAttentionTitle">Items Needing Attention</h3><p>Out-of-stock items appear first, followed by low-stock items.</p></div>' +
             '<a class="panel-link" href="#/alerts">View all' + icon('arrow-right') + '</a></div>' +
           '<div class="panel-body"><div id="dashAttentionTable"></div></div>' +
         '</div>' +
       '</section>' +
       '<section class="dash-section" aria-labelledby="dashActivityTitle">' +
-        '<div class="dash-section-head"><div><h2 id="dashActivityTitle">Today’s Activity</h2><p>Transactions recorded today in Asia/Kolkata.</p></div></div>' +
+        '<div class="dash-section-head"><div><h2 id="dashActivityTitle">Today’s Activity</h2><p>Transactions recorded today.</p></div></div>' +
         '<div class="activity-grid">' +
           activityCard(receivedTodayRoute, 'Material Received Today', receivedTodayCount, 'truck', 'good', 'Open today’s receipts') +
           activityCard(issueTodayRoute, 'Material Issued Today', issueTodayCount, 'package-minus', 'warn', 'Open today’s issues') +
-          activityCard(piTodayRoute, 'Purchase Indents Today', piToday.length, 'clipboard-plus', 'navy', 'Open today’s indents') +
+          activityCard(piTodayRoute, 'Purchase Indents Today', dashboardToday.purchaseIndentEntries, 'clipboard-plus', 'navy', 'Open today’s indents') +
         '</div>' +
       '</section>' +
       '<section class="dash-section" aria-labelledby="dashRecentTitle">' +
         '<div class="panel dash-panel dash-recent-panel">' +
           '<div class="panel-head dash-panel-head">' +
-            '<div><h3 id="dashRecentTitle">Recent Transactions</h3><p>Latest five material receipts and issues.</p></div>' +
+            '<div><h3 id="dashRecentTitle">Recent Transactions</h3><p>Latest five receipt and issue lines.</p></div>' +
             '<div class="dash-tabs" role="tablist" aria-label="Recent transaction type">' +
               '<button class="dash-tab" id="dashTabReceived" type="button" role="tab" aria-selected="true" aria-controls="dashPanelReceived" data-dash-tab="received">Material Received</button>' +
               '<button class="dash-tab" id="dashTabIssue" type="button" role="tab" aria-selected="false" aria-controls="dashPanelIssue" tabindex="-1" data-dash-tab="issue">Material Issue</button>' +
@@ -1827,11 +1827,11 @@
           '</div>' +
           '<div class="panel-body">' +
             '<div class="dash-tab-panel" id="dashPanelReceived" role="tabpanel" aria-labelledby="dashTabReceived" data-dash-panel="received">' +
-              '<div class="dash-recent-actions"><span>Latest 5 receipts</span><a class="panel-link" href="#/material-received">View all' + icon('arrow-right') + '</a></div>' +
+              '<div class="dash-recent-actions"><span>Latest 5 receipt lines</span><a class="panel-link" href="#/material-received">View all' + icon('arrow-right') + '</a></div>' +
               dashboardRecentTable('received', recentReceived) +
             '</div>' +
             '<div class="dash-tab-panel" id="dashPanelIssue" role="tabpanel" aria-labelledby="dashTabIssue" data-dash-panel="issue" hidden>' +
-              '<div class="dash-recent-actions"><span>Latest 5 issues</span><a class="panel-link" href="#/material-issue">View all' + icon('arrow-right') + '</a></div>' +
+              '<div class="dash-recent-actions"><span>Latest 5 issue lines</span><a class="panel-link" href="#/material-issue">View all' + icon('arrow-right') + '</a></div>' +
               dashboardRecentTable('issue', recentIssues) +
             '</div>' +
           '</div>' +
@@ -1914,7 +1914,9 @@
   }
 
   async function renderItems() {
+    const version = routeVersion;
     const data = await task(api('getItems'), 'Loading item master…');
+    if (version !== routeVersion) return;
     state.items = data || [];
     rebuildMaps();
     updateAlertBadge();
@@ -1936,6 +1938,7 @@
     '</div>';
 
     let currentRows = state.items.slice();
+    const queryLatest = latestQuery();
     const table = new DataTable($('#itemsTable'), {
       columns: cols,
       rows: currentRows,
@@ -1959,8 +1962,9 @@
     }
     async function applyFilters() {
       try {
-        const rows = await api('getItems', filters());
-        currentRows = rows || [];
+        const result = await queryLatest('getItems', filters());
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter items'); }
     }
@@ -2123,7 +2127,7 @@
   }
 
   function openLedgerModal(item) {
-    let current = null;
+        let current = null;
     const modal = openModal({
       title: 'Item ledger · ' + item.EDP_No,
       subtitle: item.Item_Name + ' · ' + item.Category + ' · ' + item.Unit,
@@ -2140,7 +2144,7 @@
         const columns = [
           { key: 'Date', label: 'Date', render: function (r) { return esc(r.Date); } },
           { key: 'Type', label: 'Type', render: function (r) { return '<span class="badge ' + (r.Type === 'Material Received' ? 'green' : 'orange') + '">' + esc(r.Type) + '</span>'; } },
-          { key: 'Reference', label: 'Reference', render: function (r) { return esc(r.Reference) + (r.Secondary ? '<div class="tiny muted">PO ' + esc(r.Secondary) + '</div>' : ''); } },
+          { key: 'Reference', label: 'Reference', render: function (r) { return esc(r.Reference) + (r.Secondary ? '<div class="tiny muted">' + (r.Type === 'Material Received' ? 'PO ' : '') + esc(r.Secondary) + '</div>' : ''); } },
           { key: 'Party', label: 'Party' },
           { key: 'Received_Qty', label: 'Received', align: 'right', render: function (r) { return r.Received_Qty ? '<span class="num text-good">' + fmt(r.Received_Qty) + '</span>' : ''; } },
           { key: 'Issued_Qty', label: 'Issued', align: 'right', render: function (r) { return r.Issued_Qty ? '<span class="num text-warn">' + fmt(r.Issued_Qty) + '</span>' : ''; } },
@@ -2182,7 +2186,9 @@
    * -------------------------------------------------------------------------- */
 
   async function renderDepartments() {
+    const version = routeVersion;
     const data = await task(api('getDepartments'), 'Loading departments…');
+    if (version !== routeVersion) return;
     state.departments = data || [];
     rebuildMaps();
     const cols = [
@@ -2206,6 +2212,7 @@
       '<div id="deptTable"></div></div>';
 
     let currentRows = state.departments.slice();
+    const queryLatest = latestQuery();
     const table = new DataTable($('#deptTable'), {
       columns: cols, rows: currentRows, pageSize: pageSize(),
       emptyIcon: 'building-2', emptyTitle: 'No departments found', emptyText: 'Add the departments that receive materials from the store.',
@@ -2213,7 +2220,9 @@
     });
     async function apply() {
       try {
-        currentRows = (await api('getDepartments', { search: $('#deptSearch').value.trim() })) || [];
+        const result = await queryLatest('getDepartments', { search: $('#deptSearch').value.trim() });
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter departments'); }
     }
@@ -2266,7 +2275,9 @@
    * -------------------------------------------------------------------------- */
 
   async function renderSuppliers() {
+    const version = routeVersion;
     const data = await task(api('getSuppliers'), 'Loading suppliers…');
+    if (version !== routeVersion) return;
     state.suppliers = data || [];
     rebuildMaps();
     const cols = [
@@ -2292,6 +2303,7 @@
       '<div id="supplierTable"></div></div>';
 
     let currentRows = state.suppliers.slice();
+    const queryLatest = latestQuery();
     const table = new DataTable($('#supplierTable'), {
       columns: cols, rows: currentRows, pageSize: pageSize(),
       emptyIcon: 'handshake', emptyTitle: 'No suppliers found', emptyText: 'Add the suppliers that deliver materials to the medical store.',
@@ -2299,7 +2311,9 @@
     });
     async function apply() {
       try {
-        currentRows = (await api('getSuppliers', { search: $('#supplierSearch').value.trim() })) || [];
+        const result = await queryLatest('getSuppliers', { search: $('#supplierSearch').value.trim() });
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter suppliers'); }
     }
@@ -2373,12 +2387,14 @@
   }
   function piProgressHtml(row) {
     const lines = row.Items || [];
-    const receivedLines = lines.filter(function (i) { return num(i.Received_Qty) > 0; }).length;
+    const receivedLines = row.Received_Lines !== undefined ? row.Received_Lines : lines.filter(function (i) { return num(i.Received_Qty) > 0; }).length;
+    const total = row.Item_Count !== undefined ? row.Item_Count : lines.length;
     return '<span class="badge ' + (receivedLines ? 'green' : 'orange') + '">' + (receivedLines ? 'Receipt linked' : 'Awaiting receipt') + '</span>' +
-      '<div class="tiny muted mt-8">' + receivedLines + ' of ' + lines.length + ' line' + (lines.length === 1 ? '' : 's') + ' received</div>';
+      '<div class="tiny muted mt-8">' + receivedLines + ' of ' + total + ' line' + (total === 1 ? '' : 's') + ' received</div>';
   }
 
   async function renderPurchaseIndents(params) {
+    const version = routeVersion;
     const query = params || {};
     const initialFrom = dateToInput(query.from);
     const initialTo = dateToInput(query.to);
@@ -2386,6 +2402,7 @@
     if (initialFrom) initialFilters.from = initialFrom;
     if (initialTo) initialFilters.to = initialTo;
     const data = await task(api('getPurchaseIndents', initialFilters), 'Loading purchase indents…');
+    if (version !== routeVersion) return;
     const cols = [
       { key: 'Purchase_Indent_No', label: 'Purchase indent', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.Purchase_Indent_No) + '</strong>'; } },
       { key: 'Purchase_Indent_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Purchase_Indent_Date); } },
@@ -2419,6 +2436,7 @@
       '<div id="piTable"></div></div>';
 
     let currentRows = data || [];
+    const queryLatest = latestQuery();
     const table = new DataTable($('#piTable'), {
       columns: cols, rows: currentRows, pageSize: pageSize(),
       initialSortKey: 'Purchase_Indent_Date', initialSortDir: -1,
@@ -2427,7 +2445,11 @@
       onAction: function (action, row) {
         if (action === 'view') openPurchaseIndentView(row.Purchase_Indent_ID);
         else if (action === 'print') printPurchaseIndent(row.Purchase_Indent_ID);
-        else if (action === 'edit') openPurchaseIndentForm(row);
+        else if (action === 'edit') {
+          task(api('getPurchaseIndentDetails', row.Purchase_Indent_ID), 'Loading purchase indent…')
+            .then(function (detail) { if (version === routeVersion) openPurchaseIndentForm(detail); })
+            .catch(function (error) { showError(error, 'Could not edit purchase indent'); });
+        }
         else if (action === 'receive') openMaterialReceivedForm({ purchaseIndentId: row.Purchase_Indent_ID });
       }
     });
@@ -2436,7 +2458,9 @@
     }
     async function applyFilters() {
       try {
-        currentRows = (await api('getPurchaseIndents', piFilters())) || [];
+        const result = await queryLatest('getPurchaseIndents', piFilters());
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter purchase indents'); }
     }
@@ -2713,6 +2737,7 @@
    * -------------------------------------------------------------------------- */
 
   async function renderMaterialReceived(params) {
+    const version = routeVersion;
     const query = params || {};
     const initialFrom = dateToInput(query.from);
     const initialTo = dateToInput(query.to);
@@ -2720,6 +2745,7 @@
     if (initialFrom) initialFilters.from = initialFrom;
     if (initialTo) initialFilters.to = initialTo;
     const data = await task(api('getMaterialReceivedHistory', initialFilters), 'Loading material receipts…');
+    if (version !== routeVersion) return;
     const cols = [
       { key: 'Received_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Received_Date); } },
       { key: 'PO_No', label: 'PO number', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.PO_No) + '</strong>'; } },
@@ -2752,6 +2778,7 @@
       '<div id="mrTable"></div></div>';
 
     let currentRows = data || [];
+    const queryLatest = latestQuery();
     const table = new DataTable($('#mrTable'), {
       columns: cols, rows: currentRows, pageSize: pageSize(),
       initialSortKey: 'Received_Date', initialSortDir: -1,
@@ -2769,7 +2796,9 @@
     }
     async function applyFilters() {
       try {
-        currentRows = (await api('getMaterialReceivedHistory', filters())) || [];
+        const result = await queryLatest('getMaterialReceivedHistory', filters());
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter material receipts'); }
     }
@@ -2827,7 +2856,7 @@
         { key: 'EDP_No', label: 'EDP', render: function (r) { return '<strong class="num">' + esc(r.EDP_No) + '</strong>'; } },
         { key: 'Item_Name', label: 'Item' },
         { key: 'Unit', label: 'Unit' },
-        { key: 'Received_Qty', label: 'Total received', align: 'right', render: function (r) { return '<strong class="num">' + fmt(r.Received_Qty) + '</strong>'; } },
+        { key: 'Total_Received', label: 'Total received', align: 'right', render: function (r) { return '<strong class="num">' + fmt(r.Total_Received) + '</strong>'; } },
         { key: 'Invoice_Count', label: 'Invoices', align: 'right' }
       ], d.Totals, 'No item totals for this PO.') +
       '<div class="section-title">' + icon('receipt') + 'Receipts</div>' + receiptHtml +
@@ -2844,7 +2873,7 @@
           const totalsHtml = '<div class="print-meta"><span><strong>PO:</strong> ' + esc(d.PO_No) + '</span><span><strong>Invoices:</strong> ' + d.Invoice_Count + '</span></div>' +
             '<h2>PO-wise totals by EDP</h2>' + htmlPrintTable([
               { key: 'EDP_No', label: 'EDP' }, { key: 'Item_Name', label: 'Item' }, { key: 'Unit', label: 'Unit' },
-              { key: 'Received_Qty', label: 'Total received', align: 'right' }, { key: 'Invoice_Count', label: 'Invoices', align: 'right' }
+              { key: 'Total_Received', label: 'Total received', align: 'right' }, { key: 'Invoice_Count', label: 'Invoices', align: 'right' }
             ], d.Totals);
           const receiptsHtml = (d.Receipts || []).map(function (r) {
             return '<h2>Invoice ' + esc(r.Invoice_No) + ' · ' + esc(r.Received_Date) + '</h2>' +
@@ -2860,7 +2889,7 @@
   function openMaterialReceivedForm(options) {
     if (!requireWrite()) return;
     const opts = options || {};
-    const poTotals = {};
+    let poLookupVersion = 0;
     const lines = [];
     const submissionId = uid();
     const modal = openModal({
@@ -2948,7 +2977,7 @@
             if (!loaded) piCombo.setValue(lastPiId, true);
           }
         });
-        api('getPurchaseIndents').then(function (pis) {
+        api('getPurchaseIndents', { all: true }).then(function (pis) {
           piCombo.setOptions((pis || []).map(function (p) {
             return { value: p.Purchase_Indent_ID, label: p.Purchase_Indent_No, meta: p.Purchase_Indent_Date + ' · ' + p.Item_Count + ' items', raw: p };
           }));
@@ -3073,12 +3102,12 @@
           const box = $('#mrPoTotals');
           if (!poEl || !box) return;
           const po = poEl.value.trim();
-          Object.keys(poTotals).forEach(function (k) { delete poTotals[k]; });
+          const version = ++poLookupVersion;
           if (!po) { box.innerHTML = '<div class="tiny muted">Enter a PO number to see quantities already received for each item on that PO.</div>'; return; }
           box.innerHTML = loadingBlock('Checking PO history…');
-          api('getPOWiseReceivedReport', { poNo: po }).then(function (rows) {
-            const matched = (rows || []).filter(function (r) { return normalizeKey(r.PO_No) === normalizeKey(po); });
-            matched.forEach(function (r) { poTotals[normalizeKey(r.EDP_No)] = r; });
+          api('getPODetails', po).then(function (details) {
+            if (!box.isConnected || version !== poLookupVersion || poEl.value.trim() !== po) return;
+            const matched = details.Totals || [];
             box.innerHTML = matched.length
               ? miniTable([
                   { key: 'EDP_No', label: 'EDP' }, { key: 'Item_Name', label: 'Item' },
@@ -3088,10 +3117,12 @@
                 ], matched)
               : '<div class="tiny muted">No receipts recorded for this PO yet.</div>';
           }).catch(function (error) {
+            if (!box.isConnected || version !== poLookupVersion) return;
             box.innerHTML = '<div class="modal-note bad">' + esc(error.message) + '</div>';
           });
         }
         $('#mrF_po').addEventListener('input', debounce(refreshPoTotals, 500));
+        if (opts.poNo) refreshPoTotals();
         $('#mrAddLine').addEventListener('click', function () { addLine(null); });
         if (!purchaseIndentId) addLine(null);
 
@@ -3145,6 +3176,7 @@
    * -------------------------------------------------------------------------- */
 
   async function renderMaterialIssue(params) {
+    const version = routeVersion;
     const query = params || {};
     const initialFrom = dateToInput(query.from);
     const initialTo = dateToInput(query.to);
@@ -3152,6 +3184,7 @@
     if (initialFrom) initialFilters.from = initialFrom;
     if (initialTo) initialFilters.to = initialTo;
     const data = await task(api('getMaterialIssueHistory', initialFilters), 'Loading material issues…');
+    if (version !== routeVersion) return;
     const cols = [
       { key: 'Indent_Issue_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Indent_Issue_Date); } },
       { key: 'Indent_No', label: 'Indent number', sortable: true, render: function (r) { return '<strong class="num">' + esc(r.Indent_No) + '</strong>'; } },
@@ -3173,7 +3206,7 @@
         (canWrite() ? '<button class="btn btn-primary" type="button" id="addIssueBtn">' + icon('plus') + 'New material issue</button>' : '') +
         '<button class="btn" type="button" id="exportIssueBtn">' + icon('download') + 'Export CSV</button>' +
         '<button class="btn" type="button" id="printIssueBtn">' + icon('printer') + 'Print</button>' +
-      '</div><div class="right"><span class="tiny muted">Stock is validated again at save time inside a script lock.</span></div></div>' +
+      '</div><div class="right"><span class="tiny muted">Available stock is checked again when you save.</span></div></div>' +
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="issueSearch" placeholder="Search indent, department, EDP, item or receiver"></div>' +
         '<div class="field"><label>Department</label><select class="select" id="issueDept">' + optionHtml([{ value: '', label: 'All departments' }].concat(state.departments.map(function (d) { return { value: d.Department_ID, label: d.Department_Name }; })), '') + '</select></div>' +
@@ -3183,6 +3216,7 @@
       '<div id="issueTable"></div></div>';
 
     let currentRows = data || [];
+    const queryLatest = latestQuery();
     const table = new DataTable($('#issueTable'), {
       columns: cols, rows: currentRows, pageSize: pageSize(),
       initialSortKey: 'Indent_Issue_Date', initialSortDir: -1,
@@ -3200,7 +3234,9 @@
     }
     async function applyFilters() {
       try {
-        currentRows = (await api('getMaterialIssueHistory', filters())) || [];
+        const result = await queryLatest('getMaterialIssueHistory', filters());
+        if (!result.current || !table.el.isConnected) return;
+        currentRows = result.data || [];
         table.setRows(currentRows);
       } catch (error) { showError(error, 'Could not filter material issues'); }
     }
@@ -3216,7 +3252,7 @@
   async function openMaterialIssueView(issueId) {
     let rows;
     try {
-      rows = await task(api('getMaterialIssueHistory', {}), 'Loading issue…');
+      rows = await task(api('getMaterialIssueHistory', { all: true, issueId: issueId }), 'Loading issue…');
     } catch (error) { showError(error, 'Could not load issue'); return; }
     const lines = (rows || []).filter(function (r) { return r.Issue_ID === issueId; });
     if (!lines.length) { toast('Issue not found', 'The issue may have been removed or filtered out.', 'warn'); return; }
@@ -3417,10 +3453,12 @@
    * -------------------------------------------------------------------------- */
 
   async function renderStockBalance(params) {
+    const version = routeVersion;
     const query = params || {};
     const allowedConditions = ['Sufficient Stock', 'Low Stock', 'Out of Stock'];
     const initialCondition = allowedConditions.indexOf(query.condition) === -1 ? '' : query.condition;
     const result = await task(api('getStockBalance'), 'Loading stock balance…');
+    if (version !== routeVersion) return;
     const cols = [
       { key: 'EDP_No', label: 'EDP', sortable: true, sortValue: function (r) { return Number(String(r.EDP_No).replace(/\D+/g, '')) || r.EDP_No; }, render: function (r) { return '<strong class="num">' + esc(r.EDP_No) + '</strong>'; } },
       { key: 'Item_Name', label: 'Item', sortable: true, render: function (r) { return '<strong>' + esc(r.Item_Name) + '</strong>'; } },
@@ -3459,6 +3497,7 @@
       '</div>';
 
     let currentRows = result.rows || [];
+    const queryLatest = latestQuery();
     function renderSummary(summary) {
       $('#stockSummary').innerHTML = '<div class="kpi-inline">' +
         kpiBox('Items', fmt(summary.items)) + kpiBox('Sufficient', fmt(summary.sufficient)) +
@@ -3483,7 +3522,9 @@
     }
     async function applyFilters() {
       try {
-        const data = await api('getStockBalance', filters());
+        const result = await queryLatest('getStockBalance', filters());
+        if (!result.current || !table.el.isConnected) return;
+        const data = result.data;
         currentRows = data.rows || [];
         table.setRows(currentRows);
         renderSummary(data.summary || { items: currentRows.length, sufficient: 0, low: 0, out: 0 });
@@ -3708,7 +3749,7 @@
       { key: 'Purchase_Indent_Date', label: 'Date', sortable: true, sortValue: function (r) { return dateSortValue(r.Purchase_Indent_Date); } },
       { key: 'Item_Count', label: 'Items', align: 'right' },
       { key: 'Received_Lines', label: 'Received lines', align: 'right', exportValue: function (r) { return (r.Items || []).filter(function (i) { return num(i.Received_Qty) > 0; }).length; }, render: function (r) {
-          const received = (r.Items || []).filter(function (i) { return num(i.Received_Qty) > 0; }).length;
+          const received = r.Received_Lines !== undefined ? r.Received_Lines : (r.Items || []).filter(function (i) { return num(i.Received_Qty) > 0; }).length;
           return '<span class="num">' + received + '</span> / ' + r.Item_Count;
         } },
       { key: 'Remarks', label: 'Remarks' },
@@ -3848,7 +3889,7 @@
       { key: 'Date', label: 'Date', sortable: true },
       { key: 'Type', label: 'Type' },
       { key: 'Reference', label: 'Reference' },
-      { key: 'Secondary', label: 'PO' },
+      { key: 'Secondary', label: 'PO / department' },
       { key: 'Party', label: 'Party' },
       { key: 'Received_Qty', label: 'Received', align: 'right' },
       { key: 'Issued_Qty', label: 'Issued', align: 'right' },
@@ -3892,7 +3933,7 @@
       '<div class="field"><label>Unit</label><select class="select" id="rptStockUnit">' + optionHtml([{ value: '', label: 'All units' }].concat(uniqueSorted(state.items.map(function (i) { return i.Unit; }))), '') + '</select></div>' +
       '<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="rptStockApply">' + icon('filter') + 'Apply</button></div>' +
       '</div><div id="rptStockSummary" class="mb-12"></div><div id="rptStockTable"></div>' +
-      '<div class="tiny muted mt-12">Stock is derived from opening stock plus all receipts minus all issues. The Stock_Balance sheet stores the same computed snapshot.</div>';
+      '<div class="tiny muted mt-12">Stock is derived from opening stock plus all receipts minus all issues.</div>';
     const cols = [
       { key: 'EDP_No', label: 'EDP', sortable: true, sortValue: function (r) { return Number(String(r.EDP_No).replace(/\D+/g, '')) || r.EDP_No; } },
       { key: 'Item_Name', label: 'Item', sortable: true },
@@ -4137,6 +4178,7 @@
   }
 
   async function renderSettings(params) {
+    const version = routeVersion;
     const requested = params && params.tab ? params.tab : 'profile';
     let tab = SETTINGS_TABS.some(function (t) { return t.key === requested; }) ? requested : 'profile';
     const meta = SETTINGS_TABS.filter(function (t) { return t.key === tab; })[0];
@@ -4149,7 +4191,8 @@
       settingsData = await api('getSettings');
       if (settingsData && settingsData.settings) state.settings = settingsData.settings;
     } catch (ignored) {}
-    const app = settingsData && settingsData.app ? settingsData.app : { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management', version: '1.0.0', timeZone: 'Asia/Kolkata' };
+    if (version !== routeVersion) return;
+    const app = settingsData && settingsData.app ? settingsData.app : { name: 'SRM MEDICAL STORE', subtitle: 'Inventory & Stock Management', version: '1.0.0', timeZone: APP_TIME_ZONE };
     const tabs = SETTINGS_TABS.filter(function (t) { return !t.admin || isAdmin(); });
     VIEW.innerHTML = '<div class="page">' +
       '<div class="report-tabs">' + tabs.map(function (t) {
@@ -4176,12 +4219,12 @@
     const settings = currentSettings();
     host.innerHTML =
       '<div class="grid grid-2">' +
-        panel('Account', 'Google account used to open this application',
+        panel('Account', 'Local account used to open this application',
           '<div class="flex" style="gap:16px"><div class="avatar" style="width:52px;height:52px;font-size:16px">' + esc(ini) + '</div>' +
           '<div><strong style="font-size:15px">' + esc(user.name || user.email || '-') + '</strong>' +
           '<div class="tiny muted">' + esc(user.email || '-') + '</div>' +
           '<div class="mt-8">' + roleBadge(role) + '</div></div></div>' +
-          '<div class="modal-note mt-16">Access is controlled by your Google sign-in. Administrators manage roles and active status below.</div>') +
+          '<div class="modal-note mt-16">Sign in with your local email and password. Administrators manage accounts in Settings.</div>') +
         panel('Role & permissions', 'What this role can do',
           '<ul style="margin:2px 0 0 16px">' + rows + '</ul>') +
       '</div>' +
@@ -4193,9 +4236,8 @@
           '<div class="kpi-inline">' +
           kpiBox('Company', esc(settings.COMPANY_NAME || app.name)) +
           kpiBox('Rows per page', esc(settings.DEFAULT_PAGE_SIZE || '15')) +
-          kpiBox('Version', 'v' + esc(app.version || '1.0.0')) +
-          kpiBox('Timezone', esc(app.timeZone || 'Asia/Kolkata')) + '</div>' +
-          '<div class="tiny muted mt-12">Auto EDP numbering: <strong>' + (settings.AUTO_EDP_ENABLED === 'false' ? 'Off' : 'On') + '</strong> · Low stock notifications: <strong>' + (settings.LOW_STOCK_NOTIFICATIONS === 'false' ? 'Off' : 'On') + '</strong></div>') +
+          kpiBox('Version', 'v' + esc(app.version || '1.0.0')) + '</div>' +
+          '<div class="tiny muted mt-12">Auto EDP numbering: <strong>' + (settings.AUTO_EDP_ENABLED === 'false' ? 'Off' : 'On') + '</strong>. Low stock notifications: <strong>' + (settings.LOW_STOCK_NOTIFICATIONS === 'false' ? 'Off' : 'On') + '</strong>.</div>') +
       '</div>';
     const themeBtn = $('#profileThemeBtn');
     if (themeBtn) themeBtn.addEventListener('click', function () {
@@ -4206,7 +4248,7 @@
   }
 
   async function settingsUsers(host) {
-    host.innerHTML = '<div class="filter-bar"><div class="left tiny muted">Users sign in with Google. Only Administrators can change roles or deactivate accounts.</div>' +
+    host.innerHTML = '<div class="filter-bar"><div class="left tiny muted">Users sign in with local credentials. Administrators can manage accounts and reset passwords.</div>' +
       '<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="addUserBtn">' + icon('user-plus') + 'Add user</button></div></div>' +
       '<div id="settingsUsersTable">' + tableLoadingHtml('Loading users…') + '</div>';
     const cols = [
@@ -4244,10 +4286,11 @@
     const editing = !!existing;
     openModal({
       title: editing ? 'Edit user' : 'Add user',
-      subtitle: editing ? 'Update the name, role or active status. Email is fixed to the Google account.' : 'Grant access to a Google account. New users sign in with the email below.',
+      subtitle: editing ? 'Update the name, role or active status, or set a new password.' : 'Create a local account. Share the initial password securely with the user.',
       body: '<div class="form-grid cols-2">' +
         field('Full name', '<input class="input" type="text" id="userF_name" value="' + escAttr(editing ? existing.Name : '') + '">') +
         field('Email address', '<input class="input" type="email" id="userF_email" value="' + escAttr(editing ? existing.Email : '') + '"' + (editing ? ' disabled' : '') + ' placeholder="name@hospital.org">') +
+        field(editing ? 'New password (optional)' : 'Initial password', '<input class="input" type="password" id="userF_password" autocomplete="new-password">', 'At least 10 characters, including a letter and a number.') +
         field('Role', '<select class="select" id="userF_role">' + optionHtml([{ value: 'Store User', label: 'Store User' }, { value: 'Admin', label: 'Administrator' }, { value: 'Viewer', label: 'Viewer' }], editing ? existing.Role : 'Store User') + '</select>', 'Administrators manage users and settings. Store Users record transactions. Viewers are read-only.') +
         field('Status', '<label class="switch" style="margin-top:8px"><input type="checkbox" id="userF_active"' + (!editing || existing.Active ? ' checked' : '') + '><span class="switch-track"></span>Active account</label>') +
       '</div>' +
@@ -4259,17 +4302,20 @@
           const payload = {
             name: $('#userF_name').value.trim(),
             email: $('#userF_email').value.trim(),
+            password: $('#userF_password').value,
             role: $('#userF_role').value,
             active: $('#userF_active').checked
           };
           if (!payload.name) { toast('Name required', 'Enter the user name.', 'warn'); $('#userF_name').focus(); return; }
-          if (!editing && !payload.email) { toast('Email required', 'Enter the Google account email.', 'warn'); $('#userF_email').focus(); return; }
+          if (!editing && !payload.email) { toast('Email required', 'Enter the account email.', 'warn'); $('#userF_email').focus(); return; }
+          if ((!editing || payload.password) && (payload.password.length < 10 || !/[A-Za-z]/.test(payload.password) || !/\d/.test(payload.password))) { toast('Invalid password', 'Use at least 10 characters, including a letter and a number.', 'warn'); $('#userF_password').focus(); return; }
           const btn = $('#userSave');
           btn.disabled = true;
           try {
-            if (editing) await task(api('updateUser', existing.User_ID, { name: payload.name, role: payload.role, active: payload.active }), 'Saving user…');
+            if (editing) await task(api('updateUser', existing.User_ID, { name: payload.name, role: payload.role, active: payload.active, password: payload.password }), 'Saving user…');
             else await task(api('addUser', payload), 'Adding user…');
             ref.close();
+            if (editing && payload.password && state.user && existing.User_ID === state.user.userId) { location.reload(); return; }
             toast(editing ? 'User updated' : 'User added', payload.email || payload.name, 'success');
             if (state.route === 'settings') handleRoute();
           } catch (error) { showError(error, 'Could not save user'); btn.disabled = false; }
@@ -4292,9 +4338,7 @@
         '</div>') +
       panel('Behaviour', 'Numbering, access and notification defaults',
         switchRow('AUTO_EDP_ENABLED', 'Automatic EDP numbering', 'When on, new items receive the next EDP number automatically.') +
-        switchRow('LOW_STOCK_NOTIFICATIONS', 'Low stock notification badge', 'Show the active low-stock count in the sidebar.') +
-        switchRow('ALLOW_AUTO_BOOTSTRAP', 'Allow first-time administrator bootstrap', 'If no users exist, the first Google account becomes Administrator. Disable only after users are configured.') +
-        field('Backup folder ID', '<input class="input" type="text" id="set_BACKUP_FOLDER_ID" value="' + escAttr(s.BACKUP_FOLDER_ID || '') + '" placeholder="Optional Google Drive folder ID">', 'Leave blank to use the default "SRM MEDICAL STORE Backups" folder.')) +
+        switchRow('LOW_STOCK_NOTIFICATIONS', 'Low stock notification badge', 'Show the active low-stock count in the sidebar.')) +
       '</div>' +
       '<div class="flex mt-16"><button class="btn btn-primary" type="button" id="settingsSave">' + icon('save') + 'Save settings</button>' +
       '<span class="tiny muted">Changes are audited and take effect immediately.</span></div>';
@@ -4304,10 +4348,8 @@
       const payload = {
         COMPANY_NAME: $('#set_COMPANY_NAME').value.trim(),
         DEFAULT_PAGE_SIZE: size,
-        BACKUP_FOLDER_ID: $('#set_BACKUP_FOLDER_ID').value.trim(),
         AUTO_EDP_ENABLED: $('#set_AUTO_EDP_ENABLED').checked ? 'true' : 'false',
-        LOW_STOCK_NOTIFICATIONS: $('#set_LOW_STOCK_NOTIFICATIONS').checked ? 'true' : 'false',
-        ALLOW_AUTO_BOOTSTRAP: $('#set_ALLOW_AUTO_BOOTSTRAP').checked ? 'true' : 'false'
+        LOW_STOCK_NOTIFICATIONS: $('#set_LOW_STOCK_NOTIFICATIONS').checked ? 'true' : 'false'
       };
       if (!payload.COMPANY_NAME) { toast('Company name required', 'Enter the company display name.', 'warn'); return; }
       const btn = $('#settingsSave');
@@ -4323,29 +4365,29 @@
 
   function settingsDatabase(host) {
     host.innerHTML = '<div class="grid grid-2">' +
-      panel('Database health', 'Initialize or verify sheets and rebuild derived stock',
-        '<p class="muted" style="font-size:12.5px">Initialize verifies every sheet and recomputes stock balances. Rebuild recomputes Stock_Balance and active low-stock alerts from transaction history.</p>' +
+      panel('Database health', 'Verify and rebuild derived stock',
+        '<p class="muted" style="font-size:12.5px">Initialize recalculates stock balances and alerts from local transaction history.</p>' +
         '<div class="flex mt-16"><button class="btn" type="button" id="dbInit">' + icon('database') + 'Initialize / verify</button>' +
         '<button class="btn" type="button" id="dbRepair">' + icon('wrench') + 'Rebuild stock & alerts</button></div>') +
       panel('Data quality', 'Check duplicates, orphan rows and negative balances',
         '<p class="muted" style="font-size:12.5px">Scans receipts, issues, purchase indents and computed stock for integrity problems. Run after imports or unusual edits.</p>' +
         '<div class="flex mt-16"><button class="btn" type="button" id="dbQuality">' + icon('shield-check') + 'Run data quality check</button></div>') +
-      panel('Spreadsheet backup', 'Create a Drive copy now',
-        '<p class="muted" style="font-size:12.5px">Backups copy the spreadsheet to the configured Drive folder and retain the latest 30 copies.</p>' +
+      panel('Database backup', 'Create a local SQLite snapshot',
+        '<p class="muted" style="font-size:12.5px">A verified snapshot is saved in the configured local backup directory.</p>' +
         '<div class="flex mt-16"><button class="btn btn-primary" type="button" id="dbBackup">' + icon('download-cloud') + 'Create backup now</button></div>') +
-      panel('Scheduled backup', 'Daily trigger at 23:30 Asia/Kolkata',
-        '<p class="muted" style="font-size:12.5px">Installs a time-driven trigger that runs the backup as the deployment owner. Re-running replaces the existing schedule.</p>' +
-        '<div class="flex mt-16"><button class="btn" type="button" id="dbSchedule">' + icon('calendar-clock') + 'Enable daily backup</button></div>') +
+      panel('Scheduled backup', 'Daily while the local server is running',
+        field('Local time', '<input class="input" type="time" id="dbBackupTime" value="' + escAttr(currentSettings().BACKUP_TIME || '23:30') + '">') +
+        field('Retention in days', '<input class="input" type="number" min="1" max="365" id="dbRetention" value="' + escAttr(currentSettings().BACKUP_RETENTION || '30') + '">', 'Applies to new scheduled backups only. Manual and older backups are preserved.') +
+        '<div class="flex mt-16"><button class="btn" type="button" id="dbSchedule">' + icon('calendar-clock') + 'Save schedule</button></div>') +
       '</div>';
     $('#dbInit').addEventListener('click', async function () {
-      if (!(await openConfirm({ title: 'Initialize database?', message: 'This verifies all sheets and rebuilds derived stock. Existing data is preserved.', confirmText: 'Initialize' }))) return;
+      if (!(await openConfirm({ title: 'Initialize database?', message: 'This rebuilds derived stock from local transactions. Existing data is preserved.', confirmText: 'Initialize' }))) return;
       try {
         const r = await task(api('initializeDatabase'), 'Initializing database…');
         openModal({
           title: 'Database ready',
           body: '<div class="modal-note ok">' + esc(r.message || 'Database is ready.') + '</div>' +
-            '<div class="kpi-inline mt-12">' + kpiBox('Items', fmt(r.items)) + kpiBox('Active alerts', fmt(r.alerts)) + '</div>' +
-            (r.spreadsheetUrl ? '<div class="mt-16"><a class="btn" target="_blank" rel="noopener" href="' + escAttr(r.spreadsheetUrl) + '">' + icon('external-link') + 'Open spreadsheet</a></div>' : ''),
+            '<div class="kpi-inline mt-12">' + kpiBox('Items', fmt(r.items)) + kpiBox('Active alerts', fmt(r.alerts)) + '</div>',
           footer: '<button class="btn btn-primary" type="button" data-close>Close</button>',
           onMount: function (ref) { ref.footer.querySelector('[data-close]').addEventListener('click', ref.close); }
         });
@@ -4383,23 +4425,26 @@
       } catch (error) { showError(error, 'Data quality check failed'); }
     });
     $('#dbBackup').addEventListener('click', async function () {
-      if (!(await openConfirm({ title: 'Create backup now?', message: 'A copy of the spreadsheet will be created in the backup Drive folder.', confirmText: 'Create backup' }))) return;
+      if (!(await openConfirm({ title: 'Create backup now?', message: 'A verified SQLite snapshot will be saved locally.', confirmText: 'Create backup' }))) return;
       try {
         const r = await task(api('backupDatabase'), 'Creating backup…');
         openModal({
           title: 'Backup created',
           body: '<div class="modal-note ok">' + esc(r.name) + '</div>' +
-            '<div class="tiny muted mt-12">Folder: ' + esc(r.folder || '-') + ' · Created: ' + esc(r.created || '-') + '</div>',
-          footer: '<button class="btn" type="button" data-close>Close</button>' + (r.url ? '<a class="btn btn-primary" target="_blank" rel="noopener" href="' + escAttr(r.url) + '">' + icon('external-link') + 'Open backup</a>' : ''),
+            '<div class="tiny muted mt-12">Folder: ' + esc(r.folder || '-') + '. Created: ' + esc(r.created || '-') + '</div>',
+          footer: '<button class="btn" type="button" data-close>Close</button>' + (r.backupId ? '<a class="btn btn-primary" href="/api/backup/download/' + encodeURIComponent(r.backupId) + '">' + icon('download') + 'Download backup</a>' : ''),
           onMount: function (ref) { ref.footer.querySelector('[data-close]').addEventListener('click', ref.close); }
         });
       } catch (error) { showError(error, 'Backup failed'); }
     });
     $('#dbSchedule').addEventListener('click', async function () {
-      if (!(await openConfirm({ title: 'Enable daily backup?', message: 'This creates or replaces a daily backup trigger at 23:30 Asia/Kolkata.', note: 'The trigger runs as the account that deployed the web app and needs Drive access.', noteType: 'info', confirmText: 'Enable schedule' }))) return;
+      const time = $('#dbBackupTime').value;
+      const retention = $('#dbRetention').value;
+      if (!time || !Number.isInteger(Number(retention)) || Number(retention) < 1 || Number(retention) > 365) { toast('Invalid schedule', 'Enter a time and 1 to 365 retention days.', 'warn'); return; }
       try {
-        const r = await task(api('setupDailyBackup'), 'Scheduling backup…');
-        toast('Backup scheduled', r.message || 'Daily trigger created.', 'success');
+        await task(api('saveSettings', { BACKUP_TIME: time, BACKUP_RETENTION: retention }), 'Saving backup schedule…');
+        state.settings = Object.assign({}, currentSettings(), { BACKUP_TIME: time, BACKUP_RETENTION: retention });
+        toast('Schedule saved', 'Automatic backups run while the server is running if enabled in configuration.', 'success');
       } catch (error) { showError(error, 'Could not schedule backup'); }
     });
   }
@@ -4455,7 +4500,7 @@
   function openAuditDetail(row) {
     openModal({
       title: 'Audit detail',
-      subtitle: row.Action + ' · ' + row.Module,
+      subtitle: row.Action + ' in ' + row.Module,
       size: 'wide',
       body: '<div class="kpi-inline mb-12">' + kpiBox('User', esc(row.User_Email)) + kpiBox('Record', esc(row.Record_ID || '-')) + kpiBox('Timestamp', esc(row.Timestamp)) + '</div>' +
         '<div class="form-grid cols-2"><div><div class="field-hint">Old value</div><pre class="tiny code-block">' + esc(prettyJson(row.Old_Value)) + '</pre></div>' +
@@ -4469,8 +4514,8 @@
     host.innerHTML = '<div class="grid grid-2">' +
       panel('Application', app.subtitle || '',
         '<div class="kpi-inline">' + kpiBox('Name', esc(app.name || 'SRM MEDICAL STORE')) +
-        kpiBox('Version', 'v' + esc(app.version || '1.0.0')) + kpiBox('Timezone', esc(app.timeZone || 'Asia/Kolkata')) +
-        kpiBox('Backend', 'Google Apps Script') + '</div>' +
+        kpiBox('Version', 'v' + esc(app.version || '1.0.0')) +
+        kpiBox('Backend', 'Node.js / SQLite') + '</div>' +
         '<p class="muted mt-16" style="font-size:12.5px;line-height:1.7">A complete inventory and stock management system for a hospital medical store. Stock is transaction-derived: opening stock plus receipts minus issues. Low-stock alerts can carry multiple purchase indents.</p>') +
       panel('Modules', 'Navigation and purpose',
         '<div class="tiny" style="line-height:1.9">' +
@@ -4491,7 +4536,7 @@
         '<li>PO-wise received quantities key on PO Number + EDP Number.</li>' +
         '<li>Submission logs make transient retries idempotent.</li>' +
         '<li>Duplicate supplier invoices are rejected.</li>' +
-        '<li>Stock writes use a script lock and every change is audited.</li>' +
+        '<li>Stock issues are checked against the current balance when saved. Changes are audited.</li>' +
         '<li>Stock_Balance is derived and can be rebuilt at any time.</li>' +
         '</ul>');
   }
@@ -4517,4 +4562,3 @@
   init();
 
 })();
-</script>

@@ -1,0 +1,214 @@
+/* Shared layout refinements for filters, tables and transaction dialogs. */
+.search-box {
+  flex: 2 1 240px;
+  min-width: 0;
+}
+.search-box > svg, .search-box > i {
+  position: absolute;
+  left: 11px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.search-box .input { padding-left: 33px; padding-right: 38px; }
+.search-box input[type="search"]::-webkit-search-cancel-button { -webkit-appearance: none; }
+.search-box .search-clear {
+  display: none;
+  position: absolute;
+  left: auto;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.search-box.has-value .search-clear { display: inline-flex; }
+.search-box .search-clear svg, .search-box .search-clear i {
+  position: static;
+  transform: none;
+  width: 16px;
+  height: 16px;
+  pointer-events: none;
+}
+.filter-bar .field { min-width: 0; }
+.filter-bar .field .input, .filter-bar .field .select { min-width: 0; }
+.page, .grid > *, .panel-body, .table-panel, .modal-body { min-width: 0; }
+.page-toolbar .left, .page-toolbar .right { min-width: 0; }
+.table-wrap, .dash-table-wrap, .issue-table-wrap, .mr-table-wrap {
+  max-width: 100%;
+  overscroll-behavior-x: contain;
+}
+.table-scroll-hint {
+  padding: 5px 12px;
+  color: var(--muted);
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--line);
+  font-size: 11px;
+}
+table.data th, table.data td { padding: 9px 12px; }
+table.data th.num, table.data td.num { text-align: right; }
+table.data td:last-child .table-actions { flex-wrap: nowrap; }
+.table-actions { align-items: center; }
+.table-foot-right { justify-content: flex-end; }
+.panel-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.panel-head h3 { font-size: 15px; color: var(--ink); }
+.panel-head p { font-size: 12px; color: var(--muted); margin-top: 3px; }
+.dash-panel-head { align-items: center; }
+.dash-recent-table th { white-space: nowrap; }
+.grid { align-items: start; }
+.date-field { position: relative; min-width: 0; }
+.date-field .date-text { padding-right: 39px; }
+.date-btn {
+  position: absolute;
+  right: 5px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  min-height: 0;
+  padding: 5px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+}
+.date-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  right: 0;
+  bottom: 0;
+}
+.modal {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 48px);
+  min-width: 0;
+}
+.modal-head, .modal-foot { flex: 0 0 auto; }
+.modal-body { overflow-y: auto; overscroll-behavior: contain; }
+.line-editor { overflow: visible; }
+.line-editor-head { border-radius: var(--radius-sm) var(--radius-sm) 0 0; flex-wrap: wrap; }
+.pi-line { padding: 10px; border: 1px solid var(--line); border-radius: var(--radius-sm); }
+.pi-line-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(100px, 160px) 32px;
+  align-items: start;
+  gap: 10px;
+}
+.pi-line-top .line-remove { align-self: start; margin-top: 23px; }
+.issue-items-table, .mr-items-table { min-width: 640px; width: 100%; border-collapse: collapse; }
+.mr-items-table th, .mr-items-table td { vertical-align: middle; }
+.mr-item-control { display: flex; align-items: center; gap: 6px; }
+.mr-item-control > [data-combo] { flex: 1; min-width: 180px; }
+.mr-inline-remove { flex: 0 0 auto; }
+.mr-item-name { font-weight: 600; }
+.mr-qty-cell .input, .issue-qty-cell .input { min-width: 76px; }
+.issue-item-cell { min-width: 220px; }
+.issue-no, .mr-no { color: var(--muted); }
+.mr-pi-context {
+  display: flex;
+  gap: 20px;
+  flex-wrap: wrap;
+  padding: 10px 12px;
+  background: var(--surface-2);
+  border-radius: var(--radius-sm);
+}
+.mr-pi-context > div { display: flex; flex-direction: column; }
+.combo-menu.is-portal { position: fixed; z-index: 1150; right: auto; }
+.auth-input-wrap:has(.auth-password-toggle) .input { padding-right: 44px; }
+.sidebar-brand .brand-copy { flex: 1; }
+body.nav-collapsed .app-shell .sidebar-toggle { display: grid; margin-left: 0; }
+body.nav-collapsed .app-shell .sidebar-brand .brand-mark { display: none; }
+.topbar-right .icon-btn, .topbar-right .today-chip { flex-shrink: 0; }
+.page-heading { min-width: 0; }
+.page-heading h1, .page-heading p { overflow-wrap: anywhere; }
+.sort-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+}
+.sort-button:hover { background: transparent; color: var(--ink); }
+.sort-button svg { width: 12px; height: 12px; }
+html[data-theme="dark"] .btn-primary, html[data-theme="dark"] .nav-badge,
+html[data-theme="dark"] .pagination .page-btn.active { color: #171d20; }
+@media (max-width: 1100px) {
+  .topbar-right { gap: 6px; }
+  .topbar .user-chip-copy { max-width: 95px; }
+}
+@media (max-width: 960px) {
+  body.nav-collapsed .app-shell .sidebar-brand .brand-mark { display: grid; }
+  body.nav-collapsed .app-shell .sidebar-toggle { display: none; }
+}
+@media (max-width: 640px) {
+  .topbar { gap: 6px; }
+  .topbar-left { gap: 8px; }
+  .topbar .user-chip { display: none; }
+  .filter-bar { gap: 8px; padding: 10px; }
+  .filter-bar .search-box { flex: 1 1 100%; }
+  .filter-bar .field { flex: 1 1 135px; }
+  .page-toolbar .left, .page-toolbar .right { gap: 6px; }
+  .modal-backdrop { padding: 8px; }
+  .modal { max-height: calc(100dvh - 16px); margin: auto; }
+  .modal-foot { padding: 10px 14px; }
+  .pi-line-top { grid-template-columns: minmax(0, 1fr) 32px; }
+  .pi-line-top > .field:first-child { grid-column: 1 / -1; }
+  .pi-line-top .line-remove { margin-top: 23px; }
+  .table-foot-right { width: 100%; justify-content: space-between; gap: 6px; }
+  .table-foot, .table-meta { padding: 9px 10px; }
+  .pagination { gap: 2px; }
+  .pagination .page-btn { min-width: 26px; padding: 3px 5px; }
+  .report-tabs { gap: 5px; }
+  .report-tab { white-space: normal; }
+  .issue-items-table, .mr-items-table { display: block; min-width: 0; }
+  .issue-items-table colgroup, .mr-items-table colgroup,
+  .issue-items-table thead, .mr-items-table thead { display: none; }
+  .issue-items-table tbody, .mr-items-table tbody { display: grid; gap: 10px; padding: 10px; }
+  .issue-items-table .issue-item-row, .mr-items-table .mr-row {
+    position: relative;
+    display: grid;
+    gap: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+  }
+  .issue-items-table .issue-item-row { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .mr-items-table .mr-row { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .issue-items-table td, .mr-items-table td { display: block; min-width: 0; padding: 0; border: 0; text-align: left; }
+  .issue-items-table .issue-no, .mr-items-table .mr-no { grid-column: 1 / -1; font-size: 11px; }
+  .issue-items-table .issue-no::before, .mr-items-table .mr-no::before { content: "Line "; }
+  .issue-items-table .issue-item-cell, .mr-items-table .mr-item { grid-column: 1 / -1; }
+  .issue-items-table .issue-act-cell { position: absolute; right: 10px; top: 8px; }
+  .issue-items-table td::before, .mr-items-table td::before {
+    display: block;
+    margin-bottom: 3px;
+    color: var(--muted);
+    font: 600 11px var(--font-sans);
+  }
+  .issue-items-table .issue-item-cell::before { content: "Item"; }
+  .issue-items-table .issue-avail-cell::before { content: "Available"; }
+  .issue-items-table .issue-qty-cell::before { content: "Issue quantity"; }
+  .issue-items-table .issue-balance-cell::before { content: "Balance"; }
+  .mr-items-table .mr-edp::before { content: "EDP"; }
+  .mr-items-table .mr-item::before { content: "Item"; }
+  .mr-items-table .mr-unit::before { content: "Unit"; }
+  .mr-items-table .mr-req::before { content: "Requested"; }
+  .mr-items-table .mr-qty-cell::before { content: "Received quantity"; }
+  .mr-item-control > [data-combo] { min-width: 0; }
+  .mr-qty-cell .input, .issue-qty-cell .input { min-width: 0; }
+}

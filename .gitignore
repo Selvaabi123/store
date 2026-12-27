@@ -1,5 +1,7 @@
-.claude/
-.copilot/
+node_modules/
+data/
+ai-tools/
+.env
+.ui-check/
 *.log
 .DS_Store
-Thumbs.db

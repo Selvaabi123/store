@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="light">
+<head>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#171d20">
+  <title>Stock Inventory | SRM Medical Store</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 48 48' fill='none' stroke='%23cf1024' stroke-width='2.8' stroke-linejoin='round'%3E%3Cpath d='M24 3 34 8.5v11L24 25l-10-5.5v-11L24 3Z M14 8.5 24 14l10-5.5M24 14v11 M14 20 4 25.5v11L14 42l10-5.5v-11L14 20Z M4 25.5l10 5.5 10-5.5M14 31v11 M34 20l10 5.5v11L34 42l-10-5.5v-11L34 20Z M24 25.5 34 31l10-5.5M34 31v11'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="/styles.css">
+  <link rel="stylesheet" href="/refinements.css">
+  <script src="/vendor/lucide.min.js" defer></script>
+  <script src="/vendor/chart.umd.min.js" defer></script>
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#view">Skip to content</a>
+
+  <div id="bootOverlay" class="boot-overlay">
+    <div class="boot-card">
+      <div class="brand-mark brand-mark-lg"><i data-lucide="package-plus"></i></div>
+      <div class="boot-brand">SRM MEDICAL STORE</div>
+      <div class="boot-sub">Inventory &amp; Stock Management</div>
+      <div class="boot-status" id="bootStatus">Connecting to local server&hellip;</div>
+      <div class="boot-progress"><span></span></div>
+    </div>
+  </div>
+
+
+  <div id="authOverlay" class="auth-overlay" hidden>
+    <section class="auth-identity" aria-label="SRM Medical Store">
+    <div class="auth-wordmark">
+      <svg class="auth-cubes" viewBox="0 0 48 48" fill="none" aria-hidden="true"><path d="M24 3 34 8.5v11L24 25l-10-5.5v-11L24 3Z M14 8.5 24 14l10-5.5M24 14v11 M14 20 4 25.5v11L14 42l10-5.5v-11L14 20Z M4 25.5l10 5.5 10-5.5M14 31v11 M34 20l10 5.5v11L34 42l-10-5.5v-11L34 20Z M24 25.5 34 31l10-5.5M34 31v11"/></svg>
+      <div><strong>SRM Medical Store</strong><span>Inventory workspace</span></div>
+    </div>
+    <div class="auth-identity-content">
+      <p class="auth-identity-kicker">Medical inventory</p>
+      <h2>Stock in view.</h2>
+      <p>Track supplies, receipts and issues from one workspace.</p>
+      <svg class="auth-shelf" viewBox="0 0 460 230" fill="none" aria-hidden="true">
+        <g stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
+          <path d="M24 204h412M42 48h8v156h-8zM410 48h8v156h-8zM50 64h360v8H50zM50 132h360v8H50zM50 196h360v8H50z"/>
+          <path d="M65 40h76v24H65zM65 40l8-8h76l-8 8m0 0 8-8v24l-8 8M92 40h16v8H92zM163 26h90v38h-90zM163 26l9-8h90l-9 8m0 0 9-8v38l-9 8M198 26h18v9h-18zM284 38h98v26h-98zM284 38l8-8h98l-8 8m0 0 8-8v26l-8 8"/>
+          <path d="M67 94h94v38H67zM67 94l8-8h94l-8 8m0 0 8-8v38l-8 8M106 102h14v22h-14zM102 107h22v12h-22zM192 101h65v31h-65zM192 101l8-8h65l-8 8m0 0 8-8v31l-8 8M296 91h88v41h-88zM296 91l8-8h88l-8 8m0 0 8-8v41l-8 8M318 103h40v17h-40zM325 109h26m-26 5h16"/>
+          <path d="M73 163h85v33H73zM73 163l8-8h85l-8 8m0 0 8-8v33l-8 8M192 151h75v45h-75zM192 151l8-8h75l-8 8m0 0 8-8v45l-8 8M221 151h16v10h-16zM300 167h92v29h-92zM300 167l8-8h92l-8 8m0 0 8-8v29l-8 8"/>
+        </g>
+      </svg>
+    </div>
+    </section>
+    <main class="auth-card panel" id="authContent" tabindex="-1" aria-label="Account access">
+      <div class="auth-brand">
+        <div class="auth-cube-tile" aria-hidden="true"><svg class="auth-cubes" viewBox="0 0 48 48" fill="none"><path d="M24 3 34 8.5v11L24 25l-10-5.5v-11L24 3Z M14 8.5 24 14l10-5.5M24 14v11 M14 20 4 25.5v11L14 42l10-5.5v-11L14 20Z M4 25.5l10 5.5 10-5.5M14 31v11 M34 20l10 5.5v11L34 42l-10-5.5v-11L34 20Z M24 25.5 34 31l10-5.5M34 31v11"/></svg></div>
+      </div>
+
+      <div id="authSetupPanel" hidden>
+        <div class="panel-head auth-head">
+          <div>
+            <h1 id="authSetupTitle">Create admin account</h1>
+            <p>Set up the first administrator for this local system.</p>
+          </div>
+        </div>
+        <form id="setupForm" class="auth-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="setupName">Full name <span class="req">*</span></label>
+            <input class="input" id="setupName" name="name" type="text" autocomplete="name" required maxlength="120">
+          </div>
+          <div class="field">
+            <label class="field-label" for="setupEmail">Email <span class="req">*</span></label>
+            <input class="input" id="setupEmail" name="email" type="email" autocomplete="username" required maxlength="200">
+          </div>
+          <div class="field">
+            <label class="field-label" for="setupPassword">Password <span class="req">*</span></label>
+            <input class="input" id="setupPassword" name="password" type="password" autocomplete="new-password" required minlength="10">
+            <div class="field-hint">At least 10 characters, including a letter and a number.</div>
+          </div>
+          <div id="setupError" class="auth-error" role="alert" aria-live="polite"></div>
+          <div class="auth-actions">
+            <button class="btn btn-primary" type="submit" id="setupSubmitBtn">Create admin account</button>
+          </div>
+        </form>
+      </div>
+
+      <div id="authLoginPanel" hidden>
+        <div class="panel-head auth-head">
+          <div>
+            <h1 id="authLoginTitle">Sign in</h1>
+            <p>Access your inventory workspace</p>
+          </div>
+        </div>
+        <form id="loginForm" class="auth-form" novalidate>
+          <div class="field">
+            <label class="field-label" for="loginEmail">Email address</label>
+            <div class="auth-input-wrap"><i data-lucide="mail" aria-hidden="true"></i><input class="input" id="loginEmail" name="email" type="email" autocomplete="username" placeholder="Enter your email address" required maxlength="200"></div>
+          </div>
+          <div class="field">
+            <label class="field-label" for="loginPassword">Password</label>
+            <div class="auth-input-wrap"><i data-lucide="lock-keyhole" aria-hidden="true"></i><input class="input" id="loginPassword" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required><button class="auth-password-toggle" id="toggleLoginPassword" type="button" aria-label="Show password" aria-pressed="false"><i data-lucide="eye" aria-hidden="true"></i></button></div>
+          </div>
+          <div class="auth-options"><label><input id="rememberLogin" type="checkbox"> Remember email</label><button id="forgotLogin" type="button">Forgot password?</button></div>
+          <p id="forgotLoginHelp" class="auth-help" role="status" hidden>Ask your local administrator to reset your password in Settings → Users.</p>
+          <div id="loginError" class="auth-error" role="alert" aria-live="polite"></div>
+          <div class="auth-actions">
+            <button class="btn btn-primary" type="submit" id="loginSubmitBtn">Sign in</button>
+          </div>
+        </form>
+      </div>
+    </main>
+    <div class="auth-footer"><i data-lucide="shield-check" aria-hidden="true"></i><span>Secure access</span></div>
+  </div>
+  <div class="app-shell" id="appShell" hidden>
+    <div class="sidebar-scrim" id="sidebarScrim"></div>
+    <aside class="sidebar" id="sidebar" aria-label="Primary navigation">
+      <div class="sidebar-brand">
+        <div class="brand-mark" aria-hidden="true"><i data-lucide="package-plus"></i></div>
+        <div class="brand-copy">
+          <strong>SRM Medical Store</strong>
+          <span>Inventory workspace</span>
+        </div>
+        <button class="sidebar-toggle" id="sidebarToggle" type="button" aria-label="Collapse navigation" title="Collapse navigation">
+          <i data-lucide="panel-left-close"></i>
+        </button>
+      </div>
+
+      <nav class="sidebar-nav" id="sidebarNav">
+        <div class="nav-section">
+          <div class="nav-section-label">Operations</div>
+          <a class="nav-item" href="#/dashboard" data-route="dashboard"><i data-lucide="layout-dashboard"></i><span>Dashboard</span></a>
+          <a class="nav-item" href="#/items" data-route="items"><i data-lucide="package"></i><span>Item Master</span></a>
+          <a class="nav-item" href="#/purchase-indents" data-route="purchase-indents"><i data-lucide="clipboard-list"></i><span>Purchase Indent</span></a>
+          <a class="nav-item" href="#/material-received" data-route="material-received"><i data-lucide="truck"></i><span>Material Received</span></a>
+          <a class="nav-item" href="#/material-issue" data-route="material-issue"><i data-lucide="package-minus"></i><span>Material Issue</span></a>
+          <a class="nav-item" href="#/stock-balance" data-route="stock-balance"><i data-lucide="layers"></i><span>Stock Balance</span></a>
+          <a class="nav-item" href="#/departments" data-route="departments"><i data-lucide="building-2"></i><span>Department Master</span></a>
+          <a class="nav-item" href="#/suppliers" data-route="suppliers"><i data-lucide="handshake"></i><span>Supplier Master</span></a>
+        </div>
+        <div class="nav-section">
+          <div class="nav-section-label">Management</div>
+          <a class="nav-item" href="#/reports" data-route="reports"><i data-lucide="bar-chart-3"></i><span>Reports</span></a>
+          <a class="nav-item" href="#/alerts" data-route="alerts"><i data-lucide="bell-ring"></i><span>Stock Alerts</span><span class="nav-badge" id="alertNavBadge" hidden>0</span></a>
+          <a class="nav-item" href="#/settings" data-route="settings"><i data-lucide="settings"></i><span>Settings</span></a>
+        </div>
+      </nav>
+
+      <div class="sidebar-foot">
+        <div class="sidebar-user" id="sidebarUser">
+          <div class="avatar" id="userAvatar">SM</div>
+          <div class="user-copy">
+            <strong id="userName">Loading&hellip;</strong>
+            <span id="userRole">Checking access</span>
+          </div>
+        </div>
+        <button class="sidebar-signout" id="signOutHint" type="button" title="Session secured">
+          <i data-lucide="shield-check"></i><span id="signOutText">Sign out</span>
+        </button>
+      </div>
+    </aside>
+
+    <div class="app-body">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button class="icon-btn mobile-menu" id="mobileMenuBtn" type="button" aria-label="Open navigation"><i data-lucide="menu"></i></button>
+          <div class="page-heading">
+            <h1 id="pageTitle">Dashboard</h1>
+            <p id="pageSubtitle">Live inventory position for SRM Medical Store</p>
+          </div>
+        </div>
+        <div class="topbar-right">
+          <div class="today-chip"><i data-lucide="calendar-days"></i><span id="todayLabel">&mdash;</span></div>
+          <button class="icon-btn" id="refreshBtn" type="button" aria-label="Refresh current page" title="Refresh current page"><i data-lucide="refresh-cw"></i></button>
+          <button class="icon-btn" id="themeBtn" type="button" aria-label="Toggle dark mode" title="Toggle dark mode"><i data-lucide="moon"></i></button>
+          <div class="user-chip" id="topUserChip">
+            <div class="avatar avatar-sm" id="topAvatar">SM</div>
+            <div class="user-chip-copy">
+              <strong id="topUserName">&mdash;</strong>
+              <span id="topUserRole">&mdash;</span>
+            </div>
+          </div>
+        </div>
+      </header>
+
+      <main class="view" id="view" tabindex="-1">
+        <div class="view-loading">
+          <div class="spinner"></div>
+          <p>Loading SRM Medical Store&hellip;</p>
+        </div>
+      </main>
+
+      <footer class="app-footer">
+        <span>SRM MEDICAL STORE &middot; Inventory &amp; Stock Management</span>
+        <span id="appVersion">v1.0.0</span>
+      </footer>
+    </div>
+  </div>
+
+  <div id="modalRoot"></div>
+  <div id="toastRoot" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+  <div id="confirmRoot"></div>
+  <div id="loadingOverlay" class="loading-overlay" hidden>
+    <div class="loading-box"><div class="spinner"></div><span id="loadingText">Working&hellip;</span></div>
+  </div>
+
+
+</body>
+</html>
