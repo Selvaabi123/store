@@ -53,7 +53,12 @@ function getPurchaseIndents(filters) {
     ${where.length ? 'WHERE ' + where.join(' AND ') : ''}
     GROUP BY h.indent_id ORDER BY h.indent_date DESC, h.created_at DESC`;
   const rows = db.prepare(sql).all(params);
-  return rows.map(summaryRow);
+  return rows.map(summaryRow).filter((row) => {
+    if (f.status === 'Pending') return row.Received_Qty <= 0;
+    if (f.status === 'Partial') return row.Received_Qty > 0 && row.Received_Qty < row.Requested_Qty;
+    if (f.status === 'Received') return row.Requested_Qty > 0 && row.Received_Qty >= row.Requested_Qty;
+    return true;
+  });
 }
 
 function getPurchaseIndentDetails(idOrNo) {

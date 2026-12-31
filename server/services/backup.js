@@ -3,7 +3,7 @@
 const fs = require('node:fs');
 const path = require('node:path');
 const config = require('../config');
-const { getDb, id, audit, settingsMap } = require('../db');
+const { getDb, id, audit, settingsMap, assertSafeOpenTarget, makeStandaloneDatabase } = require('../db');
 const { formatTimestamp } = require('../utils/dates');
 const { fail } = require('../utils/validate');
 
@@ -32,16 +32,12 @@ async function createBackup(actor, options = {}) {
     id('bak').slice(-8) + '.db';
   const filePath = path.join(config.backupDir, filename);
   await db.backup(filePath);
+  // Finalize via SQLite so the backup is a standalone file in DELETE journal mode
+  // (SQLite itself checkpoints and closes/removes -wal and -shm, and future
+  // read-only opens never recreate sidecars). Never delete sidecars manually.
+  const standaloneIntegrity = makeStandaloneDatabase(filePath);
   fs.chmodSync(filePath, 0o600);
-  const Database = require('better-sqlite3');
-  const check = new Database(filePath, { readonly: true });
-  let integrity = 'failed';
-  try {
-    const result = check.prepare('PRAGMA integrity_check').get();
-    integrity = String(result && result.integrity_check || '').toLowerCase() === 'ok' ? 'verified' : 'failed';
-  } finally {
-    check.close();
-  }
+  const integrity = standaloneIntegrity === 'ok' ? 'verified' : 'failed';
   const sizeBytes = fs.statSync(filePath).size;
   const backupId = id('bku');
   const createdAt = stamp.toISOString().slice(0, 19).replace('T', ' ');
@@ -69,6 +65,7 @@ function pruneScheduledBackups(now = new Date()) {
     const directory = fs.realpathSync(config.backupDir);
     const file = fs.realpathSync(row.file_path);
     if (path.dirname(file) !== directory || path.basename(file) !== row.filename) continue;
+    try { assertSafeOpenTarget(file); } catch (error) { continue; }
     fs.unlinkSync(file);
     db.prepare('DELETE FROM backups WHERE backup_id = ?').run(row.backup_id);
   }
@@ -83,6 +80,7 @@ function verifyBackup(backupId) {
   const row = db.prepare('SELECT * FROM backups WHERE backup_id = ? OR filename = ?').get(backupId, backupId);
   if (!row) fail(404, 'NOT_FOUND', 'Backup not found.');
   if (!fs.existsSync(row.file_path)) fail(404, 'NOT_FOUND', 'Backup file is missing.');
+  assertSafeOpenTarget(row.file_path);
   const Database = require('better-sqlite3');
   const check = new Database(row.file_path, { readonly: true });
   let result;

@@ -13,6 +13,7 @@
     "vendor": "node scripts/copy-vendor.js",
     "setup:admin": "node scripts/setup-admin.js",
     "restore:backup": "node scripts/restore-backup.js",
+    "snapshot": "node scripts/inspect-snapshot.js",
     "postinstall": "node scripts/copy-vendor.js"
   },
   "engines": {

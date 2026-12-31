@@ -17,6 +17,7 @@ initialize(config.dbPath);
 const app = express();
 const publicDir = path.join(__dirname, '..', 'public');
 let server = null;
+let stopping = null;
 let backupTimer = null;
 let lastBackupDay = '';
 
@@ -209,6 +210,8 @@ function startBackupScheduler() {
 
 function start() {
   if (server) return server;
+  if (stopping) throw new Error('Server is still stopping; await stop() before starting again.');
+  initialize(config.dbPath);
   session.cleanupSessions();
   startBackupScheduler();
   server = app.listen(config.port, config.host, () => {
@@ -217,26 +220,71 @@ function start() {
   return server;
 }
 
-function stop() {
+function stop(callback) {
   if (backupTimer) clearInterval(backupTimer);
   backupTimer = null;
-  if (server) server.close();
+  if (stopping) {
+    if (typeof callback === 'function') stopping.then((err) => callback(err));
+    return stopping;
+  }
+  const current = server;
   server = null;
-  closeDatabase();
+  stopping = new Promise((resolve) => {
+    const closeDbAndFinish = () => {
+      let closeError = null;
+      try { closeDatabase(); } catch (error) { closeError = error; }
+      resolve(closeError);
+    };
+    if (!current) {
+      closeDbAndFinish();
+      return;
+    }
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      clearTimeout(forceTimer);
+      closeDbAndFinish();
+    };
+    const forceTimer = setTimeout(() => {
+      if (typeof current.closeAllConnections === 'function') {
+        try { current.closeAllConnections(); } catch (error) { /* best effort */ }
+      }
+    }, 5000);
+    forceTimer.unref();
+    current.close(finish);
+    if (typeof current.closeIdleConnections === 'function') current.closeIdleConnections();
+  }).then((closeError) => {
+    stopping = null;
+    if (typeof callback === 'function') callback(closeError);
+    return closeError;
+  });
+  return stopping;
 }
 
 if (require.main === module) {
   start();
+  let shuttingDown = false;
   const shutdown = () => {
-    if (backupTimer) clearInterval(backupTimer);
-    const finish = () => { closeDatabase(); process.exit(0); };
-    const deadline = setTimeout(finish, 10000);
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const deadline = setTimeout(() => {
+      try { closeDatabase(); } catch (error) { /* best effort */ }
+      process.exit(0);
+    }, 10000);
     deadline.unref();
-    if (server) server.close(finish);
-    else finish();
+    stop().then((closeError) => {
+      clearTimeout(deadline);
+      process.exit(closeError ? 1 : 0);
+    }).catch(() => {
+      clearTimeout(deadline);
+      process.exit(1);
+    });
   };
-  process.once('SIGTERM', shutdown);
-  process.once('SIGINT', shutdown);
+  process.on('SIGTERM', shutdown);
+  process.on('SIGINT', shutdown);
+  process.on('SIGHUP', shutdown);
+  if (process.platform === 'win32') process.on('SIGBREAK', shutdown);
 }
 
 module.exports = { app, start, stop };

@@ -1017,7 +1017,7 @@
    * -------------------------------------------------------------------------- */
 
   const PAGE_META = {
-    dashboard: { title: 'Dashboard', subtitle: 'Live inventory position for SRM Medical Store' },
+    dashboard: { title: 'Inventory Overview', subtitle: 'Live inventory position and movement across SRM Medical Store' },
     items: { title: 'Item Master', subtitle: 'Registered EDP items, units and alert thresholds' },
     'purchase-indents': { title: 'Purchase Indent', subtitle: 'Requested quantities and factual linked receipts' },
     'material-received': { title: 'Material Received', subtitle: 'Invoices received into the medical store' },
@@ -1071,9 +1071,6 @@
   function renderUser() {
     const user = state.user;
     if (!user) return;
-    const ini = initials(user.name || user.email);
-    $('#userAvatar').textContent = ini;
-    $('#topAvatar').textContent = ini;
     $('#userName').textContent = user.name || user.email;
     $('#topUserName').textContent = user.name || user.email;
     $('#userRole').textContent = roleLabel(user.role);
@@ -1638,253 +1635,325 @@
    * Dashboard
    * -------------------------------------------------------------------------- */
 
-  function statCard(label, value, iconName, tone, foot, go) {
-    return '<button type="button" class="stat-card tone-' + escAttr(tone || 'navy') + '"' + (go ? ' data-go="' + escAttr(go) + '"' : '') + ' aria-label="' + escAttr(label + '. Open related page.') + '">' +
-      '<div class="stat-top"><span class="stat-label">' + esc(label) + '</span><span class="stat-icon">' + icon(iconName || 'box') + '</span></div>' +
-      '<div class="stat-value">' + esc(value) + '</div>' +
-      (foot ? '<div class="stat-foot"><span>' + esc(foot) + '</span>' + icon('arrow-right') + '</div>' : '') + '</button>';
+  const DASHBOARD_RED = '#CF002B';
+  const DASHBOARD_PURPLE = '#7353C6';
+
+  function dashboardEmpty(message) {
+    return '<div class="dash-empty">' + icon('inbox') + '<span>' + esc(message) + '</span></div>';
   }
-  function quickActionCard(id, label, caption, iconName, tone, disabled) {
-    return '<button class="quick-card tone-' + escAttr(tone || 'navy') + '" type="button" id="' + escAttr(id) + '"' +
-      (disabled ? ' disabled aria-disabled="true" title="Write access required"' : '') + '>' +
-      '<span class="quick-icon tone-' + escAttr(tone || 'navy') + '">' + icon(iconName || 'box') + '</span>' +
-      '<span class="quick-copy"><strong>' + esc(label) + '</strong><span>' + esc(caption) + '</span></span>' +
-      '</button>';
+
+  function dashboardKpiCard(label, value, tone, target, iconName, description) {
+    return '<button type="button" class="dash-kpi tone-' + tone + '" data-go="' + escAttr(target) + '">' +
+      '<span class="dash-icon" aria-hidden="true">' + icon(iconName) + '</span>' +
+      '<span class="dash-kpi-copy"><span class="dash-kpi-label">' + esc(label) + '</span>' +
+      '<strong class="dash-kpi-value">' + fmt(value) + '</strong></span>' +
+      (description ? '<span class="dash-kpi-description">' + esc(description) + '</span>' : '') + '</button>';
   }
-  function activityCard(href, label, value, iconName, tone, foot) {
-    return '<a class="activity-card tone-' + escAttr(tone || 'navy') + '" href="' + escAttr(href) + '">' +
-      '<span class="activity-icon">' + icon(iconName || 'box') + '</span>' +
-      '<span class="activity-copy"><span class="activity-label">' + esc(label) + '</span>' +
-      '<strong class="activity-value">' + esc(fmt(value)) + '</strong>' +
-      '<span class="activity-foot">' + esc(foot || '') + '</span></span>' +
-      icon('arrow-right', 'activity-arrow') + '</a>';
+  function dashboardIndentCard(label, count, tone, iconName, range) {
+    const route = routeWithParams('purchase-indents', { from: range.from, to: range.to, status: label });
+    return '<a class="dash-indent-card tone-' + tone + '" href="' + escAttr(route) + '">' +
+      '<span class="dash-icon" aria-hidden="true">' + icon(iconName) + '</span>' +
+      '<span>' + esc(label) + '</span><strong>' + fmt(count) + '</strong></a>';
   }
-  function dashboardPurchaseIndents(row) {
-    const seen = {};
-    const list = [];
-    ((row && row.Purchase_Indents) || []).forEach(function (pi) {
-      const key = String(pi.Purchase_Indent_ID || pi.Purchase_Indent_No || '').trim();
-      if (!key || seen[key]) return;
-      seen[key] = true;
-      list.push(pi);
+
+  function renderDashboardMovementChart(movement) {
+    const host = $('#dashMovementChartWrap');
+    const labels = movement.labels;
+    const quantities = [...movement.received, ...movement.issued];
+    const peak = Math.max(...quantities);
+    if (!(peak > 0)) {
+      host.innerHTML = dashboardEmpty('No material movement in the selected range.');
+      return;
+    }
+    const longestLabelPair = Math.max(...labels.map(function (_, index) {
+      return [movement.received[index], movement.issued[index]].reduce(function (width, value) {
+        if (value <= 0) return width;
+        const text = fmt(value);
+        const digits = text.replace(/[,.]/g, '').length;
+        return width + digits * 7 + (text.length - digits) * 3;
+      }, 0);
+    }));
+    const minWidth = 92 + labels.length * Math.max(46, Math.ceil(longestLabelPair / 0.84) + 4);
+    host.innerHTML = '<div class="dash-movement-scroll" tabindex="0" role="region" aria-label="Monthly material movement chart">' +
+      '<div class="dash-chart-frame" style="min-width:' + minWidth + 'px">' +
+        '<canvas id="dashMovementChart" aria-label="Monthly quantities received and issued" role="img"></canvas>' +
+      '</div></div>';
+
+    const theme = chartTheme();
+    const options = baseChartOptions(theme);
+    options.animation = false;
+    options.layout = { padding: { top: 14, right: 8 } };
+    options.plugins.legend.position = 'top';
+    options.plugins.legend.align = 'end';
+    options.plugins.legend.labels.font = { size: 12, weight: '600' };
+    options.plugins.legend.labels.padding = 18;
+    options.plugins.tooltip.callbacks = {
+      label: function (ctx) { return ctx.dataset.label + ': ' + fmt(ctx.parsed.y) + (movement.unit ? ' ' + movement.unit : ''); }
+    };
+    options.scales.x.grid.display = false;
+    options.scales.x.ticks = { color: theme.muted, font: { size: 12 }, maxRotation: 0 };
+    options.scales.y.ticks = { color: theme.muted, font: { size: 12 }, maxTicksLimit: 6, callback: fmt };
+    options.scales.y.suggestedMax = peak * 1.12;
+    options.scales.y.title = {
+      display: true,
+      text: 'Quantity' + (movement.unit ? ' (' + movement.unit + ')' : ''),
+      color: theme.muted,
+      font: { size: 11, weight: '600' }
+    };
+    const valueLabels = {
+      id: 'dashValueLabels',
+      afterDatasetsDraw(chart) {
+        const ctx = chart.ctx;
+        ctx.save();
+        ctx.font = '700 12px ' + Chart.defaults.font.family;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'bottom';
+        chart.data.datasets.forEach(function (dataset, index) {
+          if (!chart.isDatasetVisible(index)) return;
+          chart.getDatasetMeta(index).data.forEach(function (bar, month) {
+            const value = dataset.data[month];
+            if (value <= 0) return;
+            // Mark subpixel bars at their true value on the shared axis.
+            if (bar.height < 2) {
+              ctx.fillStyle = dataset.backgroundColor;
+              ctx.fillRect(bar.x - bar.width / 2, bar.y - 1, bar.width, 2);
+            }
+            ctx.fillStyle = theme.ink;
+            ctx.fillText(fmt(value), bar.x, bar.y - 5);
+          });
+        });
+        ctx.restore();
+      }
+    };
+    mountChart('dashMovementChart', {
+      type: 'bar',
+      data: {
+        labels,
+        datasets: [
+          { label: 'Received', data: movement.received, backgroundColor: DASHBOARD_RED },
+          { label: 'Issued', data: movement.issued, backgroundColor: DASHBOARD_PURPLE }
+        ].map(function (series) {
+          return { ...series, borderRadius: 3, maxBarThickness: 38, barPercentage: 0.82, categoryPercentage: 0.84 };
+        })
+      },
+      options,
+      plugins: [valueLabels]
     });
-    return list;
   }
-  function dashboardPiNumbers(row) {
-    const list = dashboardPurchaseIndents(row);
-    if (!list.length) return '<span class="muted">—</span>';
-    return list.map(function (pi) {
-      return '<span class="dash-pi-number num">' + esc(textOrDash(pi.Purchase_Indent_No)) + '</span>';
-    }).join('');
-  }
-  function dashboardPiDates(row) {
-    const list = dashboardPurchaseIndents(row);
-    if (!list.length) return '<span class="muted">—</span>';
-    return list.map(function (pi) {
-      return '<span class="dash-pi-date tiny muted">' + esc(textOrDash(pi.Purchase_Indent_Date)) + '</span>';
-    }).join('');
-  }
-  function dashboardAttentionColumns(canAct) {
-    return [
-      { key: '_srNo', label: 'S.No', align: 'right', nowrap: true, export: false, render: function (r) { return '<span class="num muted">' + r._srNo + '</span>'; } },
-      { key: 'EDP_No', label: 'EDP Number', nowrap: true, render: function (r) { return '<strong class="num">' + esc(r.EDP_No) + '</strong>'; } },
-      { key: 'Item_Name', label: 'Item Name', render: function (r) { return '<strong>' + esc(textOrDash(r.Item_Name)) + '</strong>'; } },
-      { key: 'Unit', label: 'Unit', nowrap: true, render: function (r) { return '<span class="muted">' + esc(textOrDash(r.Unit)) + '</span>'; } },
-      { key: 'Available_Stock', label: 'Available Qty', align: 'right', nowrap: true, render: function (r) { return '<strong class="num">' + fmt(r.Available_Stock) + '</strong>'; } },
-      { key: 'Alert_Qty', label: 'Alert Qty', align: 'right', nowrap: true, render: function (r) { return '<span class="num muted">' + fmt(r.Alert_Qty) + '</span>'; } },
-      { key: 'Stock_Condition', label: 'Stock Condition', nowrap: true, render: function (r) { return conditionBadge(r.Stock_Condition); } },
-      { key: 'Purchase_Indent_No', label: 'Purchase Indent No.', nowrap: true, render: function (r) { return dashboardPiNumbers(r); } },
-      { key: 'Purchase_Indent_Date', label: 'Purchase Indent Date', nowrap: true, render: function (r) { return dashboardPiDates(r); } },
-      {
-        key: 'actions', label: 'Action', export: false, nowrap: true, render: function (r) {
-          if (dashboardPurchaseIndents(r).length) return '<span class="badge green no-dot">PI raised</span>';
-          if (!canAct) return '<span class="tiny muted">No PI raised</span>';
-          return '<button class="btn btn-sm btn-primary" type="button" data-act="indent">' + icon('plus') + 'Create Indent</button>';
+
+  function renderDashboardCategoryChart(category) {
+    const host = $('#dashCategoryChartWrap');
+    const table = $('#dashCategoryTable');
+    const rows = category.rows;
+    $('#dashDonutCenterValue').textContent = fmt(category.totalHealthy);
+    const palette = [DASHBOARD_RED, '#FFB800', '#00A33D', DASHBOARD_PURPLE, '#72C52A', '#7225C5', '#2276AB', '#626D87'];
+    const colors = rows.map(function (_, index) { return palette[index % palette.length]; });
+    table.innerHTML = '<table class="dash-table dash-category-table"><thead><tr>' +
+      '<th scope="col">Category</th><th scope="col">Items</th><th scope="col">Share (%)</th></tr></thead><tbody>' +
+      rows.map(function (row, index) {
+        return '<tr><td><span class="dash-category-name"><span class="dash-cat-dot" aria-hidden="true" style="background:' + colors[index] + '"></span>' +
+          esc(row.category) + '</span></td><td>' + fmt(row.items) + '</td><td>' + row.share.toFixed(1) + '%</td></tr>';
+      }).join('') +
+      (rows.length ? '' : '<tr><td colspan="3">No healthy stock categories.</td></tr>') +
+      '</tbody><tfoot><tr><th scope="row">Total</th><td>' + fmt(category.totalHealthy) + '</td><td>' +
+        (category.totalHealthy ? '100.0%' : '0.0%') + '</td></tr></tfoot></table>';
+    if (!rows.length) {
+      host.classList.add('dash-donut-empty');
+      return;
+    }
+    const theme = chartTheme();
+    host.innerHTML = '<canvas id="dashCategoryChart" role="img" aria-label="Healthy items by category"></canvas>';
+    mountChart('dashCategoryChart', {
+      plugins: [{
+        id: 'dashCategoryShares',
+        afterDatasetsDraw(chart) {
+          const ctx = chart.ctx;
+          ctx.save();
+          ctx.font = '700 11px ' + Chart.defaults.font.family;
+          ctx.textAlign = 'center';
+          ctx.textBaseline = 'middle';
+          chart.getDatasetMeta(0).data.forEach(function (arc, index) {
+            if (rows[index].share < 6 || arc.outerRadius < 60) return;
+            const point = arc.getCenterPoint();
+            ctx.fillStyle = [1, 3, 4].includes(index % palette.length) ? '#111' : '#fff';
+            ctx.fillText(rows[index].share.toFixed(1) + '%', point.x, point.y);
+          });
+          ctx.restore();
+        }
+      }],
+      type: 'doughnut',
+      data: {
+        labels: rows.map(function (row) { return row.category; }),
+        datasets: [{
+          data: rows.map(function (row) { return row.items; }),
+          backgroundColor: colors, borderColor: theme.surface, borderWidth: 2, hoverOffset: 4
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false, cutout: '53%', animation: false, layout: { padding: 4 },
+        plugins: {
+          legend: { display: false },
+          tooltip: {
+            callbacks: {
+              label: function (ctx) {
+                return ctx.label + ': ' + fmt(ctx.parsed) + ' items (' + fmt(rows[ctx.dataIndex].share) + '%)';
+              }
+            }
+          }
         }
       }
-    ];
+    });
   }
-  function dashboardRecentTable(kind, rows) {
-    const list = (rows || []).slice(0, 5);
-    if (!list.length) {
-      return '<div class="dash-empty">' + icon('inbox') + '<strong>No ' + (kind === 'received' ? 'receipts' : 'issues') + ' recorded yet</strong>' +
-        '<span>New transactions will appear here.</span></div>';
+
+  function renderDashboardDepartmentChart(department) {
+    const host = $('#dashDeptChartWrap');
+    const rows = department.rows;
+    if (!rows.length) {
+      host.innerHTML = dashboardEmpty('No department consumption in the selected range.');
+      return;
     }
-    const received = kind === 'received';
-    const headers = received
-      ? ['Date', 'PO Number', 'Invoice', 'Supplier', 'EDP', 'Item', 'Received Qty']
-      : ['Date', 'Indent No.', 'Department', 'EDP', 'Item', 'Issued Qty', 'Received By'];
-    return '<div class="dash-table-wrap"><table class="dash-recent-table">' +
-      '<thead><tr>' + headers.map(function (label) { return '<th scope="col">' + esc(label) + '</th>'; }).join('') + '</tr></thead><tbody>' +
-      list.map(function (r) {
-        if (received) {
-          return '<tr>' +
-            '<td class="nowrap">' + esc(textOrDash(r.Received_Date)) + '</td>' +
-            '<td class="nowrap">' + esc(textOrDash(r.PO_No)) + '</td>' +
-            '<td class="nowrap">' + esc(textOrDash(r.Invoice_No)) + '</td>' +
-            '<td>' + esc(textOrDash(r.Supplier_Name)) + '</td>' +
-            '<td class="nowrap num">' + esc(textOrDash(r.EDP_No)) + '</td>' +
-            '<td>' + esc(textOrDash(r.Item_Name)) + '</td>' +
-            '<td class="right nowrap"><strong class="num">' + fmt(r.Received_Qty) + '</strong>' +
-              (r.Unit ? ' <span class="tiny muted">' + esc(r.Unit) + '</span>' : '') + '</td>' +
-          '</tr>';
-        }
-        return '<tr>' +
-          '<td class="nowrap">' + esc(textOrDash(r.Indent_Issue_Date)) + '</td>' +
-          '<td class="nowrap num">' + esc(textOrDash(r.Indent_No)) + '</td>' +
-          '<td>' + esc(textOrDash(r.Department_Name)) + '</td>' +
-          '<td class="nowrap num">' + esc(textOrDash(r.EDP_No)) + '</td>' +
-          '<td>' + esc(textOrDash(r.Item_Name)) + '</td>' +
-          '<td class="right nowrap"><strong class="num">' + fmt(r.Issued_Qty) + '</strong>' +
-            (r.Unit ? ' <span class="tiny muted">' + esc(r.Unit) + '</span>' : '') + '</td>' +
-          '<td>' + esc(textOrDash(r.Received_By)) + '</td>' +
-        '</tr>';
-      }).join('') + '</tbody></table></div>';
+    const maximum = rows[0].issuedQty || 1;
+    host.innerHTML = '<ol class="dash-dept-chart" aria-label="Departments ranked by issued quantity">' +
+      rows.map(function (row, index) {
+        return '<li><span class="dash-rank">' + (index + 1) + '</span><span class="dash-dept-name" title="' + escAttr(row.department) + '">' + esc(row.department) + '</span>' +
+          '<span class="dash-dept-track" aria-hidden="true"><span style="width:' + (row.issuedQty / maximum * 100) + '%"></span></span>' +
+          '<strong>' + fmt(row.issuedQty) + '</strong></li>';
+      }).join('') + '</ol>';
+    if (rows.length > 8) {
+      host.tabIndex = 0;
+      host.setAttribute('role', 'region');
+      host.setAttribute('aria-label', 'Scrollable department consumption');
+    }
   }
+
+  function renderDashboardRecentMovement(rows) {
+    $('#dashRecentMovementTable').innerHTML = rows.length
+      ? '<table class="dash-table dash-movement-table"><thead><tr>' +
+          '<th scope="col">Date</th><th scope="col">Type</th><th scope="col">Item Name</th><th scope="col">Qty</th><th scope="col" aria-label="Department">Dept.</th>' +
+        '</tr></thead><tbody>' + rows.map(function (row) {
+          const received = row.type === 'Received';
+          const date = row.dateIso ? new Date(row.dateIso + 'T00:00:00Z').toLocaleDateString('en-GB', {
+            day: 'numeric', month: 'short', timeZone: 'UTC'
+          }) : row.date;
+          return '<tr><td><time datetime="' + escAttr(row.dateIso) + '" title="' + escAttr(row.date) + '">' + esc(date) + '</time></td>' +
+            '<td><span class="dash-status ' + (received ? 'tone-good' : 'tone-bad') + '">' + esc(row.type) + '</span></td>' +
+            '<td>' + esc(textOrDash(row.itemName)) + '</td><td><strong>' + fmt(row.quantity) + '</strong>' +
+              (row.unit ? '<span class="dash-cell-unit">' + esc(row.unit) + '</span>' : '') + '</td>' +
+            '<td>' + esc(received ? '—' : textOrDash(row.department)) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : dashboardEmpty('No recent movement in the selected range.');
+  }
+
+  function renderDashboardLowStock(rows) {
+    $('#dashLowStockTable').innerHTML = rows.length
+      ? '<table class="dash-table dash-low-table"><thead><tr>' +
+          '<th scope="col">EDP Number</th><th scope="col">Item Name</th><th scope="col">Available Qty</th><th scope="col">Min Qty</th>' +
+        '</tr></thead><tbody>' + rows.map(function (row) {
+          return '<tr><td>' + esc(textOrDash(row.edpNo)) + '</td>' +
+            '<td><strong>' + esc(textOrDash(row.itemName)) + '</strong></td>' +
+            '<td><strong class="dash-low-qty">' + fmt(row.availableQty) + '</strong>' +
+              (row.unit ? '<span class="dash-cell-unit">' + esc(row.unit) + '</span>' : '') + '</td><td>' + fmt(row.minQty) + '</td></tr>';
+        }).join('') + '</tbody></table>'
+      : dashboardEmpty('No low stock alerts.');
+  }
+
   async function renderDashboard() {
     const version = routeVersion;
     const todayKey = appTodayKey();
-    const data = await task(api('getDashboardData', { todayKey: todayKey }), 'Loading dashboard…');
+    const from = monthsAgoInput(5, true);
+    const to = todayInput();
+    const unit = state.dashboardUnit || '';
+    const data = await task(api('getDashboardData', { todayKey, from, to, unit }), 'Loading inventory overview…');
     if (version !== routeVersion) return;
-    if (location.hash.split('?')[0] !== '#/dashboard') return;
-    const stock = data && data.stock || {};
-    const alertData = data && data.alertData || {};
-    const dashboardToday = data && data.today || {};
-    const transactions = data && data.recentTransactions || {};
-    const summary = stock.summary || {};
-    const stockRows = Array.isArray(stock.rows) ? stock.rows : [];
-    const totalItems = num(summary.items !== undefined ? summary.items : stockRows.length);
-    const lowItems = num(summary.low);
-    const outItems = num(summary.out);
-    const sufficientItems = num(summary.sufficient !== undefined ? summary.sufficient : Math.max(0, totalItems - lowItems - outItems));
-    const alertRows = Array.isArray(alertData.rows) ? alertData.rows : [];
-    const attentionRows = alertRows.slice().sort(function (a, b) {
-      const order = { 'Out of Stock': 0, 'Low Stock': 1 };
-      const ao = order[a.Stock_Condition] === undefined ? 2 : order[a.Stock_Condition];
-      const bo = order[b.Stock_Condition] === undefined ? 2 : order[b.Stock_Condition];
-      return ao !== bo ? ao - bo : num(a.Available_Stock) - num(b.Available_Stock);
-    }).map(function (row, index) {
-      return Object.assign({}, row, { _srNo: index + 1 });
-    });
-    const receivedTodayCount = num(dashboardToday.receivedEntries);
-    const issueTodayCount = num(dashboardToday.issueEntries);
-    const recentReceived = Array.isArray(transactions.received) ? transactions.received : [];
-    const recentIssues = Array.isArray(transactions.issues) ? transactions.issues : [];
+
+    state.dashboardUnit = data.selectedUnit;
+    const cards = data.summaryCards;
+    const indent = data.indentStatus;
+    const department = data.departmentConsumption;
     const canAct = canWrite();
-    const receivedTodayRoute = routeWithParams('material-received', { from: todayKey, to: todayKey });
-    const issueTodayRoute = routeWithParams('material-issue', { from: todayKey, to: todayKey });
-    const piTodayRoute = routeWithParams('purchase-indents', { from: todayKey, to: todayKey });
+    const disabled = canAct ? '' : ' disabled';
+    const unitOptions = data.availableUnits.length ? data.availableUnits : [{ value: '', label: 'No units' }];
 
     VIEW.innerHTML = '<div class="page dashboard-page">' +
-      '<section class="dash-welcome" aria-labelledby="dashWelcomeTitle">' +
-        '<div class="dash-welcome-copy">' +
-          '<h2 id="dashWelcomeTitle">Inventory overview</h2>' +
-          '<p>Live stock position and today’s movement.</p>' +
+      '<header class="dash-hero">' +
+        '<div class="dash-heading"><span class="dash-heading-icon" aria-hidden="true">' + icon('warehouse') + '</span>' +
+          '<div><h2>Stock position</h2><p>As of ' + esc(inputToDisplay(data.range.to)) + '</p></div></div>' +
+        '<div class="dash-actions">' +
+          '<button class="btn dash-primary" type="button" id="dashBtnReceive"' + disabled + '>' + icon('package-plus') + 'Receive Material</button>' +
+          '<button class="btn dash-primary" type="button" id="dashBtnIssue"' + disabled + '>' + icon('package-minus') + 'Issue Material</button>' +
+          '<button class="btn dash-primary" type="button" id="dashBtnAddItem"' + (isAdmin() ? '' : ' disabled') + '>' + icon('list-plus') + 'Add Item</button>' +
         '</div>' +
+      '</header>' +
+
+      '<section class="dash-kpi-grid" aria-label="Current stock summary">' +
+        dashboardKpiCard('Total Registered Items', cards.totalItems, 'bad', '#/stock-balance', 'boxes') +
+        dashboardKpiCard('In Stock (Healthy)', cards.healthy, 'good', routeWithParams('stock-balance', { condition: 'Sufficient Stock' }), 'package-check', 'Above minimum') +
+        dashboardKpiCard('Low Stock', cards.low, 'warn', routeWithParams('stock-balance', { condition: 'Low Stock' }), 'triangle-alert', 'At or below minimum') +
+        dashboardKpiCard('Out of Stock', cards.out, 'purple', routeWithParams('stock-balance', { condition: 'Out of Stock' }), 'package-x', 'No stock') +
       '</section>' +
-      '<section class="dash-section" aria-labelledby="dashStockTitle">' +
-        '<div class="dash-section-head"><div><h2 id="dashStockTitle">Current Stock Summary</h2><p>Live position across all registered items.</p></div>' +
-          '<a class="panel-link" href="#/stock-balance">Open stock balance' + icon('arrow-right') + '</a></div>' +
-        '<div class="stat-grid dash-stock-grid">' +
-          statCard('Total Items', fmt(totalItems), 'package', 'navy', 'All registered EDP items', '#/stock-balance') +
-          statCard('Sufficient Stock', fmt(sufficientItems), 'circle-check', 'good', 'Above alert quantity', routeWithParams('stock-balance', { condition: 'Sufficient Stock' })) +
-          statCard('Low Stock', fmt(lowItems), 'trending-down', 'warn', 'At or below alert quantity', routeWithParams('stock-balance', { condition: 'Low Stock' })) +
-          statCard('Out of Stock', fmt(outItems), 'package-x', 'bad', 'Zero available quantity', routeWithParams('stock-balance', { condition: 'Out of Stock' })) +
-        '</div>' +
-      '</section>' +
-      '<section class="dash-section" aria-labelledby="dashQuickTitle">' +
-        '<div class="dash-section-head"><div><h2 id="dashQuickTitle">Quick Actions</h2><p>Record receipts, issues and indents, or check stock.</p></div></div>' +
-        '<div class="quick-grid">' +
-          quickActionCard('dashQuickReceived', 'Material Received', 'Record stock arriving in the store', 'truck', 'good', !canAct) +
-          quickActionCard('dashQuickIssue', 'Material Issue', 'Issue stock to a department', 'package-minus', 'warn', !canAct) +
-          quickActionCard('dashQuickIndent', 'Purchase Indent', 'Raise a replenishment request', 'clipboard-list', 'navy', !canAct) +
-          quickActionCard('dashQuickStock', 'Check Stock', 'Review current stock and conditions', 'layers', 'teal', false) +
-        '</div>' +
-      '</section>' +
-      '<section class="dash-section" aria-labelledby="dashAttentionTitle">' +
-        '<div class="panel dash-panel attention-panel">' +
-          '<div class="panel-head dash-panel-head"><div><h3 id="dashAttentionTitle">Items Needing Attention</h3><p>Out-of-stock items appear first, followed by low-stock items.</p></div>' +
-            '<a class="panel-link" href="#/alerts">View all' + icon('arrow-right') + '</a></div>' +
-          '<div class="panel-body"><div id="dashAttentionTable"></div></div>' +
-        '</div>' +
-      '</section>' +
-      '<section class="dash-section" aria-labelledby="dashActivityTitle">' +
-        '<div class="dash-section-head"><div><h2 id="dashActivityTitle">Today’s Activity</h2><p>Transactions recorded today.</p></div></div>' +
-        '<div class="activity-grid">' +
-          activityCard(receivedTodayRoute, 'Material Received Today', receivedTodayCount, 'truck', 'good', 'Open today’s receipts') +
-          activityCard(issueTodayRoute, 'Material Issued Today', issueTodayCount, 'package-minus', 'warn', 'Open today’s issues') +
-          activityCard(piTodayRoute, 'Purchase Indents Today', dashboardToday.purchaseIndentEntries, 'clipboard-plus', 'navy', 'Open today’s indents') +
-        '</div>' +
-      '</section>' +
-      '<section class="dash-section" aria-labelledby="dashRecentTitle">' +
-        '<div class="panel dash-panel dash-recent-panel">' +
-          '<div class="panel-head dash-panel-head">' +
-            '<div><h3 id="dashRecentTitle">Recent Transactions</h3><p>Latest five receipt and issue lines.</p></div>' +
-            '<div class="dash-tabs" role="tablist" aria-label="Recent transaction type">' +
-              '<button class="dash-tab" id="dashTabReceived" type="button" role="tab" aria-selected="true" aria-controls="dashPanelReceived" data-dash-tab="received">Material Received</button>' +
-              '<button class="dash-tab" id="dashTabIssue" type="button" role="tab" aria-selected="false" aria-controls="dashPanelIssue" tabindex="-1" data-dash-tab="issue">Material Issue</button>' +
-            '</div>' +
+
+      '<div class="dash-main-grid">' +
+        '<section class="dash-panel dash-panel-movement">' +
+          '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('chart-column-big') + '<div><h3>Material Received vs Issued</h3><p>' +
+            esc(data.movementByMonth.labels[0] + ' – ' + data.movementByMonth.labels.at(-1)) + '</p></div></div>' +
+            '<label class="dash-unit">Unit <select class="select" id="dashUnit"' + (data.availableUnits.length ? '' : ' disabled') + '>' +
+              optionHtml(unitOptions, state.dashboardUnit) + '</select></label>' +
           '</div>' +
-          '<div class="panel-body">' +
-            '<div class="dash-tab-panel" id="dashPanelReceived" role="tabpanel" aria-labelledby="dashTabReceived" data-dash-panel="received">' +
-              '<div class="dash-recent-actions"><span>Latest 5 receipt lines</span><a class="panel-link" href="#/material-received">View all' + icon('arrow-right') + '</a></div>' +
-              dashboardRecentTable('received', recentReceived) +
-            '</div>' +
-            '<div class="dash-tab-panel" id="dashPanelIssue" role="tabpanel" aria-labelledby="dashTabIssue" data-dash-panel="issue" hidden>' +
-              '<div class="dash-recent-actions"><span>Latest 5 issue lines</span><a class="panel-link" href="#/material-issue">View all' + icon('arrow-right') + '</a></div>' +
-              dashboardRecentTable('issue', recentIssues) +
-            '</div>' +
+          '<div class="dash-movement-chart" id="dashMovementChartWrap"></div>' +
+        '</section>' +
+        '<section class="dash-panel dash-panel-category">' +
+          '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('chart-pie') + '<div><h3>Stock by Category</h3><p>Healthy stock distribution as of ' + esc(inputToDisplay(data.range.to)) + '</p></div></div></div>' +
+          '<div class="dash-category-layout">' +
+            '<div class="dash-donut-wrap"><div class="dash-donut-chart" id="dashCategoryChartWrap"></div>' +
+              '<div class="dash-donut-center"><strong id="dashDonutCenterValue"></strong><span>Healthy items</span></div></div>' +
+            '<div class="dash-category-summary" id="dashCategoryTable"></div>' +
           '</div>' +
+        '</section>' +
+      '</div>' +
+
+      '<div class="dash-row4">' +
+        '<section class="dash-panel dash-panel-consumption">' +
+          '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('hospital') + '<div><h3>Department-wise Consumption</h3><p>Issued quantity' +
+            (department.unit ? ' (' + esc(department.unit) + ')' : '') + '</p></div></div></div>' +
+          '<div class="dash-dept-scroll" id="dashDeptChartWrap"></div>' +
+        '</section>' +
+
+        '<div class="dash-stack">' +
+          '<section class="dash-panel dash-panel-indent">' +
+            '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('clipboard-list') + '<h3>Purchase Indent Status</h3></div><a class="dash-link" href="#/purchase-indents">Open indents ' + icon('arrow-up-right') + '</a></div>' +
+            '<div class="dash-indent-grid">' +
+              dashboardIndentCard('Pending', indent.pending, 'bad', 'hourglass', data.range) +
+              dashboardIndentCard('Partial', indent.partiallyReceived, 'warn', 'loader-circle', data.range) +
+              dashboardIndentCard('Received', indent.fullyReceived, 'good', 'clipboard-check', data.range) +
+            '</div>' +
+          '</section>' +
+          '<section class="dash-panel dash-panel-recent">' +
+            '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('history') + '<h3>Recent Movement</h3></div></div>' +
+            '<div class="dash-recent-scroll" id="dashRecentMovementTable" tabindex="0" role="region" aria-label="Recent movement transactions"></div>' +
+          '</section>' +
         '</div>' +
-      '</section>' +
+
+        '<section class="dash-panel dash-alerts">' +
+          '<div class="dash-panel-head"><div class="dash-panel-title">' + icon('bell-ring') + '<div><h3>Low Stock Alerts</h3><p>At or below minimum · ' + fmt(data.lowStockAlertCount) + ' items</p></div></div></div>' +
+          '<div id="dashLowStockTable"></div>' +
+          '<div class="dash-lowstock-footer"><a class="dash-link dash-alert-link" href="#/alerts?condition=Low%20Stock">View All Low Stock Items ' + icon('arrow-right') + '</a></div>' +
+        '</section>' +
+      '</div>' +
     '</div>';
 
-    if (canAct) {
-      const receivedBtn = $('#dashQuickReceived');
-      const issueBtn = $('#dashQuickIssue');
-      const indentBtn = $('#dashQuickIndent');
-      if (receivedBtn) receivedBtn.addEventListener('click', function () { openMaterialReceivedForm({}); });
-      if (issueBtn) issueBtn.addEventListener('click', function () { openMaterialIssueForm(); });
-      if (indentBtn) indentBtn.addEventListener('click', function () { openPurchaseIndentForm(null); });
-    }
-    const stockBtn = $('#dashQuickStock');
-    if (stockBtn) stockBtn.addEventListener('click', function () { location.hash = '#/stock-balance'; });
-
-    const tabButtons = $$('[data-dash-tab]');
-    const tabPanels = $$('[data-dash-panel]');
-    function selectDashboardTab(key, focusTab) {
-      tabButtons.forEach(function (btn) {
-        const active = btn.getAttribute('data-dash-tab') === key;
-        btn.setAttribute('aria-selected', active ? 'true' : 'false');
-        btn.tabIndex = active ? 0 : -1;
-        if (active && focusTab) btn.focus();
-      });
-      tabPanels.forEach(function (panel) {
-        panel.hidden = panel.getAttribute('data-dash-panel') !== key;
-      });
-    }
-    tabButtons.forEach(function (btn, index) {
-      btn.addEventListener('click', function () { selectDashboardTab(btn.getAttribute('data-dash-tab'), false); });
-      btn.addEventListener('keydown', function (event) {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
-        event.preventDefault();
-        const offset = event.key === 'ArrowRight' ? 1 : -1;
-        const next = tabButtons[(index + offset + tabButtons.length) % tabButtons.length];
-        selectDashboardTab(next.getAttribute('data-dash-tab'), true);
-      });
+    $('#dashUnit').addEventListener('change', function (event) {
+      state.dashboardUnit = event.currentTarget.value;
+      handleRoute();
     });
+    $('#dashBtnReceive').addEventListener('click', function () { openMaterialReceivedForm({}); });
+    $('#dashBtnIssue').addEventListener('click', function () { openMaterialIssueForm(); });
+    $('#dashBtnAddItem').addEventListener('click', function () { openItemForm(null); });
 
-    new DataTable($('#dashAttentionTable'), {
-      columns: dashboardAttentionColumns(canAct),
-      rows: attentionRows,
-      pageSize: 6,
-      emptyIcon: 'bell-off',
-      emptyTitle: 'No items need attention',
-      emptyText: 'All items are above their minimum alert quantity.',
-      onAction: function (action, row) {
-        if (action === 'indent') raiseIndentFromAlert(row);
-      }
-    });
+    renderDashboardMovementChart(data.movementByMonth);
+    renderDashboardCategoryChart(data.categoryStock);
+    renderDashboardDepartmentChart(department);
+    renderDashboardRecentMovement(data.recentMovement);
+    renderDashboardLowStock(data.lowStockAlerts);
   }
 
   /* --------------------------------------------------------------------------
@@ -2401,6 +2470,7 @@
     const initialFilters = {};
     if (initialFrom) initialFilters.from = initialFrom;
     if (initialTo) initialFilters.to = initialTo;
+    initialFilters.status = query.status || '';
     const data = await task(api('getPurchaseIndents', initialFilters), 'Loading purchase indents…');
     if (version !== routeVersion) return;
     const cols = [
@@ -2432,6 +2502,7 @@
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="piSearch" placeholder="Search PI number, item, EDP or remarks"></div>' +
         '<div class="field"><label>From date</label><input class="input" type="date" id="piFrom" value="' + escAttr(initialFrom) + '"></div>' +
         '<div class="field"><label>To date</label><input class="input" type="date" id="piTo" value="' + escAttr(initialTo) + '"></div>' +
+        '<div class="field"><label>Status</label><select class="select" id="piStatus">' + optionHtml([{ value: '', label: 'All statuses' }, 'Pending', 'Partial', 'Received'], initialFilters.status) + '</select></div>' +
       '</div>' +
       '<div id="piTable"></div></div>';
 
@@ -2454,7 +2525,7 @@
       }
     });
     function piFilters() {
-      return { search: $('#piSearch').value.trim(), from: $('#piFrom').value, to: $('#piTo').value };
+      return { search: $('#piSearch').value.trim(), from: $('#piFrom').value, to: $('#piTo').value, status: $('#piStatus').value };
     }
     async function applyFilters() {
       try {
@@ -2467,6 +2538,7 @@
     $('#piSearch').addEventListener('input', debounce(applyFilters, 260));
     $('#piFrom').addEventListener('change', applyFilters);
     $('#piTo').addEventListener('change', applyFilters);
+    $('#piStatus').addEventListener('change', applyFilters);
     if (canWrite()) $('#addPiBtn').addEventListener('click', function () { openPurchaseIndentForm(null); });
     $('#exportPiBtn').addEventListener('click', function () {
       exportCsvFile('SRM_Purchase_Indents_' + filenameStamp() + '.csv', cols, currentRows);
@@ -4016,14 +4088,14 @@
     }
   ];
 
-  async function renderAlerts() {
+  async function renderAlerts(params) {
     VIEW.innerHTML = '<div class="page">' +
       '<div class="page-toolbar"><div class="left"><span class="tiny muted">Active low-stock and out-of-stock alerts. Raise one or more purchase indents per alert.</span></div>' +
         '<div class="right"><button class="btn" type="button" id="alertsRefresh">' + icon('refresh-cw') + 'Refresh</button></div></div>' +
       '<div id="alertsKpis" class="kpi-inline mb-12"></div>' +
       '<div class="filter-bar">' +
         '<div class="search-box">' + icon('search') + '<input class="input" type="search" id="alertSearch" placeholder="Search EDP, item or category"></div>' +
-        '<div class="field"><label>Condition</label><select class="select" id="alertCondition">' + optionHtml(conditionOptions(), '') + '</select></div>' +
+        '<div class="field"><label>Condition</label><select class="select" id="alertCondition">' + optionHtml(conditionOptions(), (params || {}).condition || '') + '</select></div>' +
         '<div class="field"><label>Purchase indent</label><select class="select" id="alertPiFilter">' + optionHtml([{ value: '', label: 'All alerts' }, { value: 'false', label: 'PI not raised' }, { value: 'true', label: 'PI raised' }], '') + '</select></div>' +
         '<div class="field"><label>&nbsp;</label><button class="btn btn-primary" type="button" id="alertApply">' + icon('filter') + 'Apply</button></div>' +
       '</div>' +
